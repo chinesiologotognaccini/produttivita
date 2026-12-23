@@ -36,6 +36,13 @@ const RULES = [
 const tk = t => 'cat:' + t.trim().toLowerCase().slice(0, 100);
 const kat = e => (KAT[e.k] ? e.k : get(tk(e.t))?.k || COL[e.c] || RULES.find(r => r[1].test(e.t))?.[0] || 'p');
 
+// serie di Google: { id: { d: primo giorno, r: ripetizione, f: ultimo giorno, n: finisce dopo N volte } }
+const serieDi = id => {
+  const s = { ...meta.cal?.serie?.[id] };
+  for (const o of calOps()) if (o.op == 'patch' && o.id == id && 'fino' in o.ev) Object.assign(s, { f: o.ev.fino, n: 0 });
+  return s;
+};
+
 let evs = [];
 function build() {
   let base = meta.cal?.evs || [];
@@ -47,8 +54,9 @@ function build() {
       const i = mine.findIndex(e => e.id == o.id);
       if (i >= 0) mine.splice(i, 1);
     } else {
-      const { d, d2, ...same } = o.ev;
+      const { d, d2, fino, ...same } = o.ev;
       base = base.map(e => (o.serie ? (e.sid == o.id || e.id == o.id ? { ...e, ...same } : e) : e.id == o.id ? { ...e, d2: undefined, ...o.ev } : e));
+      if (o.serie && fino) base = base.filter(e => e.sid != o.id || e.d <= fino);
       mine.forEach((e, i) => e.id == o.id && (mine[i] = { ...e, ...o.ev }));
     }
   }
@@ -56,7 +64,7 @@ function build() {
   const ids = new Set(base.flatMap(e => [e.id, e.sid]));
   evs = [...base, ...mine.filter(e => !ids.has(e.id))].map(e => ({ ...e, k: kat(e), K: e.k }));
 }
-const on = (e, k) => (e.mio && e.r ? k >= e.d && (e.r == 'd' || dow(e.d) == dow(k)) : k >= e.d && k <= (e.d2 || e.d) && !(e.d2 && k == e.d2 && e.b == '00:00'));
+const on = (e, k) => (e.mio && e.r ? k >= e.d && (!e.fino || k <= e.fino) && (e.r == 'd' || dow(e.d) == dow(k)) : k >= e.d && k <= (e.d2 || e.d) && !(e.d2 && k == e.d2 && e.b == '00:00'));
 /** Impegni di un giorno; quelli a cavallo di più giorni sono tagliati alla giornata. */
 const at = k =>
   evs
@@ -269,6 +277,10 @@ function fEv(e, serie) {
   const PP = Object.entries(PRO).map(([v, n]) => [v, n]);
   if (!(E.p in PRO)) PP.push([E.p, pro(E.p)]);
   const id = serie ? e.sid : e?.id;
+  const S = serie ? serieDi(id) : { d: E.d, f: E.fino };
+  const F = S.f || '';
+  const vecchio = linked() && meta.v < 3; // lo script Google installato non conosce la data di fine
+  const tutta = serie || (e?.mio && e.r); // «Elimina» toglie anche i giorni passati
   open(
     e ? (serie ? 'Modifica tutta la serie' : fisso ? 'Modifica solo questo' : 'Modifica impegno') : 'Nuovo impegno',
     `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k)}<label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label>
@@ -276,9 +288,11 @@ function fEv(e, serie) {
     <div class="two" id="g-h" ${E.a ? '' : 'hidden'}><label>Inizio<input id="g-a" type="time" value="${E.a || '09:00'}"></label><label>Fine<input id="g-b" type="time" value="${E.b || '10:00'}"></label></div>
     ${E.d2 && !serie ? `<p class="dim" style="font-size:14px">Dura fino a ${long(E.d2).toLowerCase()}. Se cambi la data, si sposta tutto.</p>` : ''}
     <div class="two">${fisso ? '' : `<label>Ripetizione<select id="g-r">${opts(Object.entries(REP), E.r)}</select></label>`}<label>Promemoria<select id="g-p">${opts(PP, E.p)}</select></label></div>
-    <label>Dettagli<textarea id="g-n" rows="2" maxlength="2000">${esc(E.n)}</textarea></label>${errBox}<div class="act">${e ? '<button type="button" data-del="1" class="over">Elimina</button>' : ''}<button class="ok">Salva</button></div>`,
+    <div id="g-u" ${serie || (!fisso && E.r) ? '' : 'hidden'}>${vecchio ? '<div class="box">Per scegliere fino a quando si ripete, aggiorna prima lo script Google.<br><button type="button" class="lk" data-script="1" style="margin:0">Aggiorna lo script</button></div>' : `<label>Ripeti fino al (facoltativo)<input id="g-f" type="date" value="${F}"></label><p class="dim" style="font-size:14px;padding-top:4px">${S.n ? 'Ora finisce dopo un certo numero di volte. Se scegli una data, vale quella.' : 'L’ultimo giorno è incluso. Vuoto: si ripete senza fine.'}${serie ? ' Se lo anticipi, gli impegni precedenti restano.' : ''}</p>`}</div>
+    <label>Dettagli<textarea id="g-n" rows="2" maxlength="2000">${esc(E.n)}</textarea></label>${errBox}${tutta ? `<p class="box" id="g-c" role="alert" hidden>Elimini <b>tutta la serie, anche gli impegni passati</b>.${vecchio ? '' : ' Per interromperla e tenere quelli passati, scegli invece una data in «Ripeti fino al» e salva.'}</p>` : ''}<div class="act">${e ? `<button type="button" data-del="1" class="over">${tutta ? 'Elimina la serie' : 'Elimina'}</button>` : ''}<button class="ok">Salva</button></div>`,
     {
       input: t => {
+        if (t.id == 'g-r') $('g-u').hidden = !t.value;
         if (t.id == 'g-w') $('g-h').hidden = t.checked;
         if (t.id == 'g-a' && t.value && $('g-b').value <= t.value && !E.d2) {
           const m = Math.min(1439, mins(t.value) + 60);
@@ -289,7 +303,14 @@ function fEv(e, serie) {
         if (D.cat) {
           k = D.cat;
           press(b);
-        } else if (D.del) send({ op: 'del', id }, serie || (e.mio && e.r) ? 'Serie eliminata' : 'Impegno eliminato');
+        } else if (D.script) document.dispatchEvent(new Event('script'));
+        else if (D.del) {
+          if (tutta && $('g-c').hidden) {
+            $('g-c').hidden = false;
+            b.textContent = 'Sì, elimina tutto';
+            $('dlg').scrollTop = $('dlg').scrollHeight;
+          } else send({ op: 'del', id }, tutta ? 'Serie eliminata' : 'Impegno eliminato');
+        }
       },
       submit: () => {
         const w = $('g-w').checked;
@@ -298,9 +319,12 @@ function fEv(e, serie) {
         if (!n.t) return bad('Scrivi un titolo.', 'g-t');
         if (!n.d) return bad('Scegli una data.', 'g-da');
         if (!w && !(n.a && n.b && (n.a < n.b || E.d2))) return bad('L’ora di fine deve venire dopo quella di inizio.', 'g-b');
+        const u = $('g-f') && (serie || n.r) ? $('g-f').value : F;
+        if (u && u != F && u < (serie ? S.d || '' : n.d)) return bad(`La data di fine non può venire prima dell’inizio${serie ? `, ${long(S.d).toLowerCase()} ${S.d.slice(0, 4)}` : ''}.`, 'g-f');
         if (E.d2) n.d2 = add(n.d, Math.round((day(E.d2) - day(E.d)) / 864e5));
         if (!e) {
           if (!n.r) delete n.r;
+          else if (u) n.fino = u;
           calOp({ op: 'new', id: newId() + newId(), ev: n });
         } else {
           // si inviano solo i campi cambiati, per non toccare il resto
@@ -308,6 +332,7 @@ function fEv(e, serie) {
           for (const f of ['t', 'l', 'n', 'p']) if (n[f] != String(E[f]).trim()) ev[f] = n[f];
           if (n.k != e.K) ev.k = n.k;
           if (!fisso && n.r != E.r) ev.r = n.r;
+          if (u != F || (ev.r && u)) ev.fino = u;
           if (n.d != E.d || n.a != E.a || n.b != E.b) Object.assign(ev, serie ? { a: n.a, b: n.b } : { d: n.d, a: n.a, b: n.b, ...(n.d2 ? { d2: n.d2 } : {}) });
           if (!Object.keys(ev).length) return shut();
           calOp({ op: 'patch', id, serie: serie ? 1 : 0, tipo: !n.a != !E.a ? 1 : 0, ev });
@@ -324,11 +349,18 @@ function fEv(e, serie) {
 }
 
 const st = x => x.replace(/[-:]/g, '');
+const regola = e => `FREQ=${e.r == 'd' ? 'DAILY' : 'WEEKLY'}${e.fino ? ';UNTIL=' + (e.a ? st(new Date(+day(e.fino) + 864e5 - 1000).toISOString().slice(0, 19)) + 'Z' : st(e.fino)) : ''}`;
 const gcal = e =>
   'https://calendar.google.com/calendar/render?' +
-  new URLSearchParams({ action: 'TEMPLATE', text: e.t, dates: e.a ? `${st(e.d)}T${st(e.a)}00/${st(e.d2 || e.d)}T${st(e.b)}00` : `${st(e.d)}/${st(add(e.d2 || e.d, 1))}`, ctz: 'Europe/Rome', location: e.l || '', details: e.n || '', ...(e.r ? { recur: 'RRULE:FREQ=' + (e.r == 'd' ? 'DAILY' : 'WEEKLY') } : {}) });
+  new URLSearchParams({ action: 'TEMPLATE', text: e.t, dates: e.a ? `${st(e.d)}T${st(e.a)}00/${st(e.d2 || e.d)}T${st(e.b)}00` : `${st(e.d)}/${st(add(e.d2 || e.d, 1))}`, ctz: 'Europe/Rome', location: e.l || '', details: e.n || '', ...(e.r ? { recur: 'RRULE:' + regola(e) } : {}) });
 const RO = { cal: 'Arriva da un altro calendario: qui lo vedi soltanto.', auto: 'È stato creato da Google in automatico: qui lo vedi soltanto.', inv: 'Ha degli invitati: per avvisarli dei cambiamenti, modificalo in Google Calendar.' };
 const ext = (u, t) => `<a target="_blank" rel="noopener noreferrer" href="${esc(u)}">${t}</a>`;
+
+const ripete = e => {
+  if (!e.r && !e.sid) return '';
+  const s = e.r ? { r: e.r, f: e.fino } : serieDi(e.sid);
+  return `<br><span class="dim">${s.r ? REP[s.r] : 'Si ripete'}${s.f ? `, ultimo giorno ${fmt(s.f, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}</span>`;
+};
 
 function info(e, k) {
   const web = /^https:\/\//.test(e.l || '');
@@ -336,7 +368,7 @@ function info(e, k) {
   const meet = /^https:\/\/meet\.google\.com\//.test(e.m || '') ? e.m : '';
   open(
     e.t,
-    `<div><b>${long(k)}</b><br>${e.a ? `${e.a} – ${e.b}` : 'Tutto il giorno'}${e.d2 ? `<br><span class="dim">Dal ${fmt(e.d, { day: 'numeric', month: 'long' })} al ${fmt(e.d2, { day: 'numeric', month: 'long' })}</span>` : ''}<br>${e.K ? sq(e.k) + KAT[e.k] : ''}${e.r ? `<br><span class="dim">${REP[e.r]}</span>` : e.sid ? '<br><span class="dim">Si ripete</span>' : ''}</div>
+    `<div><b>${long(k)}</b><br>${e.a ? `${e.a} – ${e.b}` : 'Tutto il giorno'}${e.d2 ? `<br><span class="dim">Dal ${fmt(e.d, { day: 'numeric', month: 'long' })} al ${fmt(e.d2, { day: 'numeric', month: 'long' })}</span>` : ''}<br>${e.K ? sq(e.k) + KAT[e.k] : ''}${ripete(e)}</div>
     ${e.K ? '' : `<div>${chipK(e.k)}<p class="dim" style="font-size:14px;padding-top:6px">Categoria scelta in base al titolo. Se la cambi, vale per tutti gli impegni con questo titolo.</p></div>`}
     ${e.l ? `<div>${esc(e.l)}<br>${ext(web ? e.l : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.l), web ? 'Apri il link' : 'Apri in Google Maps')}</div>` : ''}${meet ? `<div>${ext(meet, 'Entra in Google Meet')}</div>` : ''}${e.n ? `<div class="dim" style="white-space:pre-line;overflow-wrap:anywhere">${esc(e.n)}</div>` : ''}${+e.p ? `<div class="dim">Promemoria: ${pro(e.p)}</div>` : ''}
     ${e.ro ? `<p class="box">${e.cal ? `<b>${esc(e.cal)}</b><br>` : ''}${RO[e.ro]}</p>` : ''}
@@ -378,7 +410,7 @@ export function ics(e) {
     ...zone('DAYLIGHT', '+0100', '+0200', 'CEST', 3, '0329T020000'), ...zone('STANDARD', '+0200', '+0100', 'CET', 10, '1025T030000'), 'END:VTIMEZONE',
     'BEGIN:VEVENT', `UID:${e.id}@produttivita`, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
     ...(e.a ? [`DTSTART;TZID=Europe/Rome:${st(e.d)}T${st(e.a)}00`, `DTEND;TZID=Europe/Rome:${st(e.d2 || e.d)}T${st(e.b)}00`] : [`DTSTART;VALUE=DATE:${st(e.d)}`, `DTEND;VALUE=DATE:${st(add(e.d2 || e.d, 1))}`]),
-    'SUMMARY:' + x(e.t), 'CATEGORIES:' + x(KAT[e.k]), ...(e.l ? ['LOCATION:' + x(e.l)] : []), ...(e.n ? ['DESCRIPTION:' + x(e.n)] : []), ...(e.r ? ['RRULE:FREQ=' + (e.r == 'd' ? 'DAILY' : 'WEEKLY')] : []),
+    'SUMMARY:' + x(e.t), 'CATEGORIES:' + x(KAT[e.k]), ...(e.l ? ['LOCATION:' + x(e.l)] : []), ...(e.n ? ['DESCRIPTION:' + x(e.n)] : []), ...(e.r ? ['RRULE:' + regola(e)] : []),
     ...(+e.p ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + x(e.t), `TRIGGER:-PT${e.p}M`, 'END:VALARM'] : []), 'END:VEVENT', 'END:VCALENDAR'];
   return L.map(fold).join('\r\n') + '\r\n';
 }

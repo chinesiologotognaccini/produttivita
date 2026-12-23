@@ -131,6 +131,7 @@ export function calOp(op) {
   write([], ['ops']);
   later(w || SOON);
 }
+const ferma = o => meta.v < 3 && !!o.ev && 'fino' in o.ev;
 const held = o => o.w > Date.now() && o.w <= Date.now() + HOLD;
 /** Per «Annulla»: rimette la coda com'era, finché la modifica non è partita verso Google. */
 export function calUndo() {
@@ -265,7 +266,8 @@ async function go(hand) {
     const link = meta.link;
     const out = [...recs.values()].filter(r => !r.s).slice(0, MAX);
     const sent = new Map(out.map(r => [r.key, r.u]));
-    const stop = ops.findIndex(held); // l'ordine va rispettato
+    // l'ordine va rispettato; uno script vecchio ignorerebbe la data di fine, quindi quella modifica aspetta
+    const stop = ops.findIndex(o => held(o) || ferma(o));
     const sentOps = ops.slice(0, stop < 0 ? 40 : Math.min(stop, 40));
     // Con lo script aggiornato il calendario si legge solo quando serve: budget e check list viaggiano da soli.
     const due = Date.now() - calAt >= CAL;
@@ -310,14 +312,16 @@ async function go(hand) {
       calC = j.c;
     } else if (j.c != calC) primed = true;
     meta.last = Date.now();
+    const sblocca = ops.some(ferma) && (j.v || 1) > 2;
     // se non c'è niente di nuovo non si scrive: così le altre schede aperte non si ridisegnano
     if (touched.size || j.cal || done.size || meta.since != j.n || meta.v != (j.v || 1)) {
       meta.since = j.n;
       meta.v = j.v || 1;
       await write([...touched.values()], ['since', 'cal', 'hash', 'last', 'ops', 'v']);
     }
-    syncError = j.warn || '';
-    more = primed || [...recs.values()].some(r => !r.s) || (done.size > 0 && ops.length > 0 && !held(ops[0]));
+    const bloccata = ops.some(ferma);
+    syncError = j.warn || (bloccata ? 'Una data di fine aspetta lo script nuovo: usa «Aggiorna lo script» qui sotto.' : '');
+    more = primed || sblocca || [...recs.values()].some(r => !r.s) || (done.size > 0 && ops.length > 0 && !held(ops[0]));
   } catch (e) {
     syncError = e.message;
   } finally {

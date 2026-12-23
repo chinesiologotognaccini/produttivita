@@ -4,7 +4,7 @@
  * Il foglio «Dati» conserva la copia comune a PC e telefono: non modificarlo a mano.
  */
 const CHIAVE = '__CHIAVE__';
-const VERSIONE = 2;
+const VERSIONE = 3;
 const FUSO = 'Europe/Rome';
 const COLORI = { l: '11', r: '10', s: '7', p: '3' };
 
@@ -174,8 +174,24 @@ function campi(v) {
     o.colorId = COLORI[v.k];
     o.extendedProperties = { private: { cat: v.k } };
   }
-  if (v.r) o.recurrence = ['RRULE:FREQ=' + (v.r === 'd' ? 'DAILY' : 'WEEKLY')];
   return o;
+}
+
+/** Fine di una ripetizione, con l'ultimo giorno incluso. Google la vuole in ora UTC, oppure come sola data se dura tutto il giorno. */
+function finoA(d, giornata) {
+  if (giornata) return d.replace(/-/g, '');
+  const z = Utilities.formatDate(new Date(d + 'T12:00:00Z'), FUSO, 'Z'); // per esempio +0100
+  const t = new Date(d + 'T23:59:59' + z.slice(0, 3) + ':' + z.slice(3)).toISOString();
+  return t.slice(0, 19).replace(/[-:]/g, '') + 'Z';
+}
+
+/** Regola di ripetizione: quella nuova, oppure quella che c'era con un'altra data di fine. Il resto della regola non cambia. */
+function ricorrenza(vecchia, v, giornata) {
+  const righe = v.r ? ['RRULE:FREQ=' + (v.r === 'd' ? 'DAILY' : 'WEEKLY')] : vecchia || [];
+  if (!('fino' in v)) return righe;
+  return righe.map(x =>
+    /^RRULE/.test(x) ? x.replace(/;(UNTIL|COUNT)=[^;]*/g, '').replace(/:(UNTIL|COUNT)=[^;]*;/, ':') + (v.fino ? ';UNTIL=' + finoA(v.fino, giornata) : '') : x
+  );
 }
 
 function applica(o) {
@@ -184,6 +200,7 @@ function applica(o) {
     const ev = Object.assign({ id: o.id }, campi(o.ev), orari(o.ev));
     pulisci(ev.start);
     pulisci(ev.end);
+    if (o.ev.r) ev.recurrence = ricorrenza(null, o.ev, !o.ev.a);
     try {
       Calendar.Events.insert(ev, 'primary', zitto);
     } catch (x) {
@@ -206,8 +223,62 @@ function applica(o) {
         pulisci(c.end);
       }
     }
+    if (o.ev.r || 'fino' in o.ev) {
+      const m = Calendar.Events.get('primary', o.id);
+      const giornata = 'a' in o.ev ? !o.ev.a : !!m.start.date;
+      c.recurrence = ricorrenza(m.recurrence, o.ev, giornata);
+      if (!giornata && !m.start.timeZone && !c.start) {
+        c.start = { timeZone: FUSO };
+        c.end = { timeZone: FUSO };
+      }
+    }
     Calendar.Events.patch(c, 'primary', o.id, zitto);
+    if (o.serie && o.ev.fino) togliDopo(o.id, o.ev.fino);
   }
+}
+
+/** Gli impegni modificati uno per uno possono sopravvivere alla fine della serie: qui si tolgono quelli successivi. */
+function togliDopo(id, fino) {
+  const l = Calendar.Events.instances('primary', id, { timeMin: new Date(giorno(fino, -31) + 'T00:00:00Z').toISOString(), maxResults: 2500, timeZone: FUSO });
+  (l.items || []).forEach(e => {
+    const o = e.originalStartTime || e.start;
+    if ((o.date || giornoDi(o.dateTime)) > fino && e.status !== 'cancelled') Calendar.Events.remove('primary', e.id, { sendUpdates: 'none' });
+  });
+}
+
+function giornoDi(t) {
+  return Utilities.formatDate(new Date(t), FUSO, 'yyyy-MM-dd');
+}
+
+/** Per ogni serie: primo giorno, tipo di ripetizione e data di fine, se c'è. */
+function serie(id, da, a) {
+  const out = {};
+  let t;
+  do {
+    const l = Calendar.Events.list(id, {
+      timeMin: da.toISOString(),
+      timeMax: a.toISOString(),
+      singleEvents: false,
+      maxResults: 2500,
+      fields: 'nextPageToken,items(id,recurrence,start)',
+      pageToken: t
+    });
+    (l.items || []).forEach(e => {
+      const x = (e.recurrence || []).filter(y => /^RRULE/.test(y))[0];
+      if (!x || !e.start) return;
+      const s = { d: e.start.date || giornoDi(e.start.dateTime) };
+      const u = /UNTIL=(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)Z)?/.exec(x);
+      if (u) {
+        const g = u[1] + '-' + u[2] + '-' + u[3];
+        s.f = u[4] ? giornoDi(g + 'T' + u[4] + ':' + u[5] + ':' + u[6] + 'Z') : g;
+      }
+      if (/COUNT=/.test(x)) s.n = 1; // finisce dopo un certo numero di volte
+      if (!/INTERVAL=([2-9]|1\d)|BYDAY=[^;]*,|BYMONTH|BYSETPOS/.test(x)) s.r = /FREQ=DAILY/.test(x) ? 'd' : /FREQ=WEEKLY/.test(x) ? 'w' : '';
+      out[e.id] = s;
+    });
+    t = l.nextPageToken;
+  } while (t);
+  return out;
 }
 
 const CAMPI =
@@ -240,6 +311,7 @@ function leggi() {
   const da = new Date(ora.getFullYear(), ora.getMonth() - 6, 1);
   const a = new Date(ora.getFullYear(), ora.getMonth() + 13, 1);
   const out = [];
+  let ser = {};
   calendari().forEach(c => {
     let t;
     do {
@@ -259,11 +331,13 @@ function leggi() {
       });
       t = l.nextPageToken;
     } while (t);
+    if (c.primary && out.some(v => v.sid && !v.cal)) ser = serie(c.id, da, a);
   });
   return {
     da: Utilities.formatDate(da, FUSO, 'yyyy-MM-dd'),
     a: Utilities.formatDate(a, FUSO, 'yyyy-MM-dd'),
-    evs: out
+    evs: out,
+    serie: ser
   };
 }
 
