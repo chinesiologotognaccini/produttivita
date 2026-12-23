@@ -1,0 +1,5 @@
+*.json
+*.xlsx
+*.pdf
+*.ics
+node_modules/

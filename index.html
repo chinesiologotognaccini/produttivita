@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Produttività</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Budget, check list e diario. Funziona anche offline.">
+<meta name="theme-color" content="#08302e">
+<meta name="apple-mobile-web-app-title" content="Produttività">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/192.png">
+<link rel="apple-touch-icon" href="icone/180.png">
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<div id="app"><div id="in">
+<div id="st"><span class="stt" role="status"></span><button class="gear" aria-label="Impostazioni"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button></div>
+<nav id="top" aria-label="Sezioni"><div class="w"><button data-s="budget">Budget</button><button data-s="check">Check list</button><button data-s="diario">Diario</button><span class="stt"></span><button class="gear" aria-label="Impostazioni"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button></div></nav>
+<div id="scroll">
+<header><div class="w">
+<div id="bar"><h1 class="sr">Budget</h1><nav id="tabs" aria-label="Viste del budget"></nav><button id="xls" aria-label="Esporta Excel"><span class="pc">Esporta </span>Excel</button><button id="new">+ Movimento</button></div>
+<div id="hero"><div id="pick"><button id="prev">‹</button><span class="my"><select id="b-m" aria-label="Mese"></select><select id="b-y" aria-label="Anno"></select></span><button id="next">›</button></div>
+<div id="lbl"></div><div id="big" class="n"></div><div id="io"></div>
+<div id="cnt"><span class="ph">Conta:</span><label class="sw"><input type="checkbox" id="xtra"><span><span class="pc">Conta le spese straordinarie</span><span class="ph">straordinarie</span></span></label><label class="sw"><input type="checkbox" id="inv"><span><span class="pc">Conta gli investimenti</span><span class="ph">investimenti</span></span></label></div></div>
+</div></header>
+<main class="w" id="main"></main></div>
+<div id="two" hidden></div>
+<nav id="nav" aria-label="Sezioni"><button data-s="budget">Budget</button><button data-s="check">Check list</button><button data-s="diario">Diario</button></nav>
+<button id="fab" aria-label="Nuovo movimento">+</button></div>
+<div id="toast" role="status" hidden></div>
+<div id="veil" class="veil" hidden><form id="dlg" class="dlg" role="dialog" aria-modal="true" novalidate></form></div>
+</div>
+<script src="lib/xlsx.full.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

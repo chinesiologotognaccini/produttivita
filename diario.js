@@ -1,0 +1,429 @@
+// Sezioni Check list e Diario.
+import { get, list, put, newId, meta, linked, calOp, calOps, calUndo } from './store.js';
+import { $, esc, p2, cap, G, M, tel, now, day, add, addM, dow, last, fmt, long, opts, toast, open, shut, bad, errBox, redraw, saveFile } from './ui.js';
+
+let sec = 'check';
+let vis = 'month';
+let cur = now();
+const DAYS = [0, 1, 2, 3, 4, 5, 6];
+const mon = k => add(k, -dow(k));
+export const today = () => (cur = now());
+export function show(s) {
+  if (s == 'diario') vis = 'month';
+  sec = s;
+}
+
+// ---- check list: rep = giorni della settimana (0 lunedì), oppure on = un solo giorno ----
+const has = (k, i) => !!get(`done:${k}|${i.key.slice(5)}`);
+const items = () => list('item').sort((a, b) => (a.o || 0) - (b.o || 0));
+const ofDay = (k, l = items()) =>
+  l.filter(i => (i.on ? i.on == k || (k == now() && i.on < k && !has(i.on, i)) : i.rep.includes(dow(k)) && k >= i.from && (!i.until || k <= i.until)));
+const late = i => i.on && i.on < now() && cur == now();
+const when = i => (i.on ? (late(i) ? 'Rimasta da ' + long(i.on).toLowerCase() : 'Solo questo giorno') : i.rep.length == 7 ? 'Ogni giorno' : 'Ogni ' + i.rep.map(d => G[d]).join(', '));
+
+// ---- impegni: quelli arrivati da Google più le modifiche fatte qui e non ancora inviate ----
+const KAT = { l: 'Lavoro', r: 'Riunioni/meet', s: 'Studio/corso', p: 'Personale' };
+const COL = { 11: 'l', 10: 'r', 7: 's', 3: 'p' };
+const RULES = [
+  ['r', /\b(meet|meeting|riunion[ei]|call|chiamata|videochiamata|zoom|teams|incontro|comitato|consiglio)\b/i],
+  ['s', /\b(lezion[ei]|corso|corsi|master|studio|studiare|esam[ei]|seminario|webinar|congresso|convegno|summit|tesi|tirocini?o?)\b/i],
+  ['l', /\b(pt|client[ei]|pazient[ei]|personal|sostituzione|turno|visita|check-?up|tos|valutazione|lavoro|consulenza)\b/i]
+];
+const tk = t => 'cat:' + t.trim().toLowerCase().slice(0, 100);
+const kat = e => (KAT[e.k] ? e.k : get(tk(e.t))?.k || COL[e.c] || RULES.find(r => r[1].test(e.t))?.[0] || 'p');
+
+let evs = [];
+function build() {
+  let base = meta.cal?.evs || [];
+  const mine = [];
+  for (const o of calOps()) {
+    if (o.op == 'new') mine.push({ ...o.ev, id: o.id, mio: 1 });
+    else if (o.op == 'del') {
+      base = base.filter(e => e.id != o.id && e.sid != o.id);
+      const i = mine.findIndex(e => e.id == o.id);
+      if (i >= 0) mine.splice(i, 1);
+    } else {
+      const { d, d2, ...same } = o.ev;
+      base = base.map(e => (o.serie ? (e.sid == o.id || e.id == o.id ? { ...e, ...same } : e) : e.id == o.id ? { ...e, d2: undefined, ...o.ev } : e));
+      mine.forEach((e, i) => e.id == o.id && (mine[i] = { ...e, ...o.ev }));
+    }
+  }
+  // un «nuovo» già arrivato a Google può comparire per un attimo in entrambi gli elenchi
+  const ids = new Set(base.flatMap(e => [e.id, e.sid]));
+  evs = [...base, ...mine.filter(e => !ids.has(e.id))].map(e => ({ ...e, k: kat(e), K: e.k }));
+}
+const on = (e, k) => (e.mio && e.r ? k >= e.d && (e.r == 'd' || dow(e.d) == dow(k)) : k >= e.d && k <= (e.d2 || e.d) && !(e.d2 && k == e.d2 && e.b == '00:00'));
+/** Impegni di un giorno; quelli a cavallo di più giorni sono tagliati alla giornata. */
+const at = k =>
+  evs
+    .filter(e => on(e, k))
+    .map(e => (e.a && e.d2 && !e.r ? { ...e, a: k == e.d ? e.a : '00:00', b: k == e.d2 ? e.b : '24:00' } : e))
+    .sort((x, y) => (x.a || '').localeCompare(y.a || ''));
+const hit = (e, k) => at(k).filter(x => x.id != e.id && x.a && e.a && x.a < e.b && e.a < x.b);
+const mins = h => h.slice(0, 2) * 60 + +h.slice(3);
+const REP = { '': 'Non si ripete', d: 'Ogni giorno', w: 'Ogni settimana' };
+const PRO = { 0: 'Nessuno', 10: '10 minuti prima', 15: '15 minuti prima', 30: '30 minuti prima', 60: '1 ora prima', 1440: '1 giorno prima' };
+const pro = p => PRO[p] || (p % 1440 == 0 ? `${p / 1440} giorni prima` : p % 60 == 0 ? `${p / 60} ore prima` : `${p} minuti prima`);
+
+// ---- pezzi di pagina ----
+const PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>';
+const oggi = () => (cur == now() ? '' : `<button data-day="${now()}" class="ol">Oggi</button>`);
+const TI = (b, s) => `<div class="ph ti"><b>${b}</b><small>${s}</small></div>`;
+const strip = f => {
+  const m = mon(cur);
+  return `<div class="wk"><button data-go="-7" aria-label="Settimana precedente">‹</button>${DAYS.map(i => {
+    const k = add(m, i);
+    return `<button data-day="${k}" ${k == cur ? 'aria-current="date"' : ''} class="${k == now() ? 'td' : ''}" aria-label="${long(k)}"><small>${G[i]}</small><b>${day(k).getDate()}</b>${f(k)}</button>`;
+  }).join('')}<button data-go="7" aria-label="Settimana successiva">›</button></div>`;
+};
+const head = (t, big, sub, s, b, x = '') =>
+  `<header><div class="w"><div class="b2"><h1 class="sr">${t}</h1>${x}${TI(long(cur), big == 'Libero' ? sub : big + (/^voci/.test(sub) ? ' ' : ', ') + sub[0].toLowerCase() + sub.slice(1))}${oggi()}<button class="nw" data-new="1">${b}</button></div><div class="d2"><div>${long(cur)}</div><div class="bg2">${big}</div><div class="s2">${sub}</div></div>${s}</div></header>`;
+
+function check() {
+  const all = items();
+  const l = ofDay(cur, all);
+  const n = l.filter(i => has(cur, i)).length;
+  const row = i => `<div class="ck"><label><input type="checkbox" data-ck="${i.key}" ${has(cur, i) ? 'checked' : ''}><span><span class="tx">${esc(i.t)}</span><small class="${late(i) || (i.rep && i.rep.length < 7) ? '' : 'nb'}">${when(i)}</small></span></label><button data-ed="${i.key}" class="lk" aria-label="Modifica ${esc(i.t)}"><span class="pc">Modifica</span><span class="ph">${PEN}</span></button></div>`;
+  const prog = k => {
+    const x = ofDay(k, all);
+    const d = x.filter(i => has(k, i)).length;
+    return `<i class="pr" aria-hidden="true"><i style="width:${x.length ? (d / x.length) * 100 : 0}%"></i></i>`;
+  };
+  return (
+    head('Check list', l.length ? `${n} su ${l.length}` : 'Libero', l.length ? (n == l.length ? 'Tutto fatto.' : n ? 'voci completate' : 'voci da fare') : 'Nessuna voce per questo giorno', strip(prog), '+ Voce') +
+    `<main class="w"><div class="lst"><div class="hd sr"><h2>Da fare</h2></div>${[...l.filter(i => !has(cur, i)), ...l.filter(i => has(cur, i))].map(row).join('') || '<p class="dim" style="padding-top:12px">Niente da fare. Scrivi qui sotto la prima voce, oppure usa + per una voce che si ripete.</p>'}
+  <form id="qa" class="qa"><input id="q-t" maxlength="80" autocomplete="off" aria-label="Aggiungi una voce per questo giorno" placeholder="Aggiungi per questo giorno"><button class="ok">Aggiungi</button></form></div></main>`
+  );
+}
+
+const sq = k => `<i class="sq k-${k}" aria-hidden="true"></i>`;
+const leg = () => `<div class="lg" aria-label="Categorie">${Object.entries(KAT).map(([k, n]) => `<span>${sq(k)}${n}</span>`).join('')}</div>`;
+const quanti = n => (n ? `${n} ${n == 1 ? 'impegno' : 'impegni'}` : 'Nessun impegno');
+
+function grid(k) {
+  const l = at(k).filter(e => e.a);
+  const H = tel() ? 46 : 56;
+  const A = Math.min(tel() ? 9 : 8, ...l.map(e => +e.a.slice(0, 2)));
+  const B = Math.min(24, Math.max(tel() ? 18 : 20, ...l.map(e => Math.ceil(mins(e.b) / 60))));
+  // impegni sovrapposti affiancati, un gruppo alla volta
+  const place = new Map();
+  let group = [];
+  let end = '';
+  const close = () => {
+    const cols = [];
+    group.forEach(e => {
+      let c = cols.findIndex(x => x <= e.a);
+      if (c < 0) c = cols.length;
+      cols[c] = e.b;
+      place.set(e, c);
+    });
+    group.forEach(e => place.set(e, [place.get(e), cols.length]));
+    group = [];
+  };
+  l.forEach(e => {
+    if (group.length && e.a >= end) {
+      close();
+      end = '';
+    }
+    group.push(e);
+    if (e.b > end) end = e.b;
+  });
+  close();
+  const hh = `height:${(B - A) * H}px`;
+  const ad = at(k).filter(e => !e.a);
+  return `<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}</button>`).join('')}</div>` : ''}
+  <div class="hr" style="${hh}">${Array.from({ length: B - A }, (_, i) => `<span style="top:${i * H}px">${p2(A + i)}:00</span>`).join('')}</div>
+  <div class="gc" style="${hh};background-size:100% ${H}px">${l
+    .map(e => {
+      const [c, n] = place.get(e);
+      return `<button class="ge k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" style="top:${(mins(e.a) / 60 - A) * H}px;height:${Math.max(24, ((mins(e.b) - mins(e.a)) / 60) * H - 2)}px;left:${(c / n) * 100}%;width:calc(${100 / n}% - 3px)"><b>${esc(e.t)}</b> <span>${e.a} – ${e.b}${e.l ? `, ${esc(e.l)}` : ''}</span></button>`;
+    })
+    .join('')}</div></div>`;
+}
+
+function giorno() {
+  const l = at(cur);
+  const h = l.filter(e => e.a);
+  return (
+    head('Diario', l.length ? quanti(l.length) : 'Libero', h.length ? `Dalle ${h[0].a} alle ${h.reduce((s, e) => (e.b > s ? e.b : s), '')}` : l.length ? 'Tutto il giorno' : 'Nessun impegno per questo giorno', strip(k => `<i class="dt" aria-hidden="true">${at(k).slice(0, 3).map(() => '<i></i>').join('')}</i>`), '+ Impegno', '<button class="ol bk" data-vis="month" aria-label="Torna al mese">‹ Mese</button>') +
+    `<main class="w"><div class="cols dv"><div>${grid(cur)}${leg()}</div><div><div class="hd"><h2>Note del giorno</h2></div><textarea id="nt" rows="6" maxlength="20000" aria-label="Note del giorno" placeholder="Com’è andata, idee, cose da ricordare">${esc(get('note:' + cur)?.t || '')}</textarea><p class="dim" style="font-size:14px;padding-top:6px">Le note restano nell’app e non vanno sul calendario.</p></div></div></main>`
+  );
+}
+
+function mensile() {
+  const f = cur.slice(0, 8) + '01';
+  const [y, m] = f.split('-').map(Number);
+  const s = mon(f);
+  const ds = Array.from({ length: Math.ceil((dow(f) + last(y, m - 1)) / 7) * 7 }, (_, i) => add(s, i));
+  const inM = k => k.slice(0, 7) == f.slice(0, 7);
+  const q = quanti(evs.filter(e => ds.some(k => inM(k) && on(e, k))).reduce((n, e) => n + (e.mio && e.r ? ds.filter(k => inM(k) && on(e, k)).length : 1), 0));
+  const c = +now().slice(0, 4);
+  const a = Math.min(c - 5, y);
+  const cell = k => {
+    const l = at(k);
+    const v = l.length > 3 ? 2 : 3;
+    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}</button>`).join('')}${l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
+  };
+  const w = meta.cal;
+  const fuori = w && linked() && (ds.at(-1) < w.da || f >= w.a);
+  return `<header class="per"><div class="w"><div class="b2"><h1 class="sr">Diario</h1><div class="pn"><button data-per="-1" aria-label="Mese precedente">‹</button><span class="my"><select id="s-m" aria-label="Mese">${opts(M.map((n, i) => [i + 1, cap(n)]), m)}</select><select id="s-y" aria-label="Anno">${opts(Array.from({ length: Math.max(c + 5, y) - a + 1 }, (_, i) => [a + i, a + i]), y)}</select></span><button data-per="1" aria-label="Mese successivo">›</button></div><span class="qn">${q}</span>${oggi()}<button class="nw" data-new="1">+ Impegno</button></div></div></header>
+  <main class="w"><div class="mh" aria-hidden="true">${G.map(g => `<span>${g}</span>`).join('')}</div><div class="mg">${ds.map(cell).join('')}</div>${leg()}${fuori ? '<p class="dim" style="font-size:14px;padding-top:10px">Di questo mese vedi solo ciò che hai aggiunto qui: da Google arrivano gli ultimi 6 mesi e i prossimi 12.</p>' : ''}<div style="height:24px"></div></main>`;
+}
+
+export function draw(top) {
+  build();
+  const y = $('two').scrollTop;
+  $('two').innerHTML = sec == 'check' ? check() : vis == 'day' ? giorno() : mensile();
+  $('two').scrollTop = top ? 0 : y;
+}
+
+// ---- finestra di una voce ----
+function fItem(i) {
+  const E = i ? { ...i, rep: i.rep ? [...i.rep] : null } : { t: '', rep: [...DAYS], from: cur };
+  const days = () => {
+    $('dlg').querySelectorAll('[data-rp]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.rp == 1) == !!E.rep));
+    $('g-d').innerHTML = E.rep ? `<p class="dim" style="font-size:14px;margin-bottom:4px">In quali giorni</p><div class="gg">${G.map((g, d) => `<button type="button" data-g="${d}" aria-pressed="${E.rep.includes(d)}">${g}</button>`).join('')}</div>` : '';
+  };
+  open(
+    i ? 'Modifica voce' : 'Nuova voce',
+    `<label>Cosa vuoi fare<input id="g-t" maxlength="80" autocomplete="off" value="${esc(E.t)}"></label><div class="chips"><button type="button" data-rp="1">Si ripete</button><button type="button" data-rp="0">Solo ${long(E.on || cur).toLowerCase()}</button></div><div id="g-d"></div>${errBox}<div class="act">${i ? '<button type="button" data-del="1" class="over">Elimina</button>' : ''}<button class="ok">Salva</button></div>`,
+    {
+      click: D => {
+        if (D.rp) {
+          E.rep = D.rp == 1 ? E.rep || [...DAYS] : null;
+          days();
+        } else if (D.g) {
+          const g = +D.g;
+          E.rep = E.rep.includes(g) ? E.rep.filter(x => x != g) : [...E.rep, g].sort();
+          days();
+          $('dlg').querySelector(`[data-g="${g}"]`).focus();
+        } else if (D.del) {
+          // una voce ripetuta resta nei giorni passati
+          const u = put({ [i.key]: i.on || i.from >= now() ? null : { ...i, until: add(now(), -1) } });
+          shut();
+          redraw();
+          toast(i.on ? 'Voce eliminata' : 'Voce eliminata da oggi in poi', u);
+        }
+      },
+      submit: () => {
+        const t = $('g-t').value.trim();
+        if (!t) return bad('Scrivi cosa vuoi fare.', 'g-t');
+        if (E.rep && !E.rep.length) return bad('Scegli almeno un giorno.');
+        const n = { t, o: E.o || Date.now(), ...(E.rep ? { rep: E.rep, from: E.from || cur, ...(E.until ? { until: E.until } : {}) } : { on: E.on || cur }) };
+        const u = put({ [i?.key || 'item:' + newId()]: n });
+        shut();
+        redraw();
+        toast(i ? 'Voce modificata' : 'Voce aggiunta', u);
+      }
+    },
+    'g-t'
+  );
+  days();
+}
+
+// ---- finestra di un impegno ----
+const chipK = k => `<div class="chips kc" role="group" aria-label="Categoria">${Object.entries(KAT).map(([c, n]) => `<button type="button" class="k-${c}" data-cat="${c}" aria-pressed="${c == k}">${sq(c)}${n}</button>`).join('')}</div>`;
+const press = b => $('dlg').querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x == b));
+const send = (op, msg) => {
+  const u = calUndo();
+  calOp(op);
+  shut();
+  redraw();
+  toast(msg, () => u() || toast('È già arrivato a Google: modificalo di nuovo dall’impegno.'));
+};
+
+function fEv(e, serie) {
+  const E = e ? { l: '', n: '', a: '', b: '', r: '', p: 0, ...e } : { t: '', d: cur, a: '09:00', b: '10:00', l: '', n: '', r: '', p: 30, k: 'l' };
+  let k = E.k;
+  const fisso = !!e?.sid; // ripetizione decisa in Google
+  const PP = Object.entries(PRO).map(([v, n]) => [v, n]);
+  if (!(E.p in PRO)) PP.push([E.p, pro(E.p)]);
+  const id = serie ? e.sid : e?.id;
+  open(
+    e ? (serie ? 'Modifica tutta la serie' : fisso ? 'Modifica solo questo' : 'Modifica impegno') : 'Nuovo impegno',
+    `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k)}<label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label>
+    <div class="two" style="align-items:end">${serie ? '<span class="dim">Vale per tutte le date</span>' : `<label>Data<input id="g-da" type="date" value="${E.d}"></label>`}<label class="sw" ${serie ? 'hidden' : ''}><input type="checkbox" id="g-w" ${E.a ? '' : 'checked'}>Tutto il giorno</label></div>
+    <div class="two" id="g-h" ${E.a ? '' : 'hidden'}><label>Inizio<input id="g-a" type="time" value="${E.a || '09:00'}"></label><label>Fine<input id="g-b" type="time" value="${E.b || '10:00'}"></label></div>
+    ${E.d2 && !serie ? `<p class="dim" style="font-size:14px">Dura fino a ${long(E.d2).toLowerCase()}. Se cambi la data, si sposta tutto.</p>` : ''}
+    <div class="two">${fisso ? '' : `<label>Ripetizione<select id="g-r">${opts(Object.entries(REP), E.r)}</select></label>`}<label>Promemoria<select id="g-p">${opts(PP, E.p)}</select></label></div>
+    <label>Dettagli<textarea id="g-n" rows="2" maxlength="2000">${esc(E.n)}</textarea></label>${errBox}<div class="act">${e ? '<button type="button" data-del="1" class="over">Elimina</button>' : ''}<button class="ok">Salva</button></div>`,
+    {
+      input: t => {
+        if (t.id == 'g-w') $('g-h').hidden = t.checked;
+        if (t.id == 'g-a' && t.value && $('g-b').value <= t.value && !E.d2) {
+          const m = Math.min(1439, mins(t.value) + 60);
+          $('g-b').value = p2((m / 60) | 0) + ':' + p2(m % 60);
+        }
+      },
+      click: (D, b) => {
+        if (D.cat) {
+          k = D.cat;
+          press(b);
+        } else if (D.del) send({ op: 'del', id }, serie || (e.mio && e.r) ? 'Serie eliminata' : 'Impegno eliminato');
+      },
+      submit: () => {
+        const w = $('g-w').checked;
+        const n = { t: $('g-t').value.trim(), l: $('g-l').value.trim(), n: $('g-n').value.trim(), p: +$('g-p').value, k, d: serie ? E.d : $('g-da').value, a: w ? '' : $('g-a').value, b: w ? '' : $('g-b').value };
+        if (!fisso) n.r = $('g-r').value;
+        if (!n.t) return bad('Scrivi un titolo.', 'g-t');
+        if (!n.d) return bad('Scegli una data.', 'g-da');
+        if (!w && !(n.a && n.b && (n.a < n.b || E.d2))) return bad('L’ora di fine deve venire dopo quella di inizio.', 'g-b');
+        if (E.d2) n.d2 = add(n.d, Math.round((day(E.d2) - day(E.d)) / 864e5));
+        if (!e) {
+          if (!n.r) delete n.r;
+          calOp({ op: 'new', id: newId() + newId(), ev: n });
+        } else {
+          // si inviano solo i campi cambiati, per non toccare il resto
+          const ev = {};
+          for (const f of ['t', 'l', 'n', 'p']) if (n[f] != String(E[f]).trim()) ev[f] = n[f];
+          if (n.k != e.K) ev.k = n.k;
+          if (!fisso && n.r != E.r) ev.r = n.r;
+          if (n.d != E.d || n.a != E.a || n.b != E.b) Object.assign(ev, serie ? { a: n.a, b: n.b } : { d: n.d, a: n.a, b: n.b, ...(n.d2 ? { d2: n.d2 } : {}) });
+          if (!Object.keys(ev).length) return shut();
+          calOp({ op: 'patch', id, serie: serie ? 1 : 0, tipo: !n.a != !E.a ? 1 : 0, ev });
+        }
+        if (!serie) cur = n.d;
+        shut();
+        redraw();
+        const c = hit({ ...n, id: id || '' }, n.d).filter(x => x.t != n.t || x.a != n.a);
+        toast(c.length ? `Salvato. Si sovrappone a ${c[0].t}` : e ? 'Impegno modificato' : 'Impegno aggiunto');
+      }
+    },
+    'g-t'
+  );
+}
+
+const st = x => x.replace(/[-:]/g, '');
+const gcal = e =>
+  'https://calendar.google.com/calendar/render?' +
+  new URLSearchParams({ action: 'TEMPLATE', text: e.t, dates: e.a ? `${st(e.d)}T${st(e.a)}00/${st(e.d2 || e.d)}T${st(e.b)}00` : `${st(e.d)}/${st(add(e.d2 || e.d, 1))}`, ctz: 'Europe/Rome', location: e.l || '', details: e.n || '', ...(e.r ? { recur: 'RRULE:FREQ=' + (e.r == 'd' ? 'DAILY' : 'WEEKLY') } : {}) });
+const RO = { cal: 'Arriva da un altro calendario: qui lo vedi soltanto.', auto: 'È stato creato da Google in automatico: qui lo vedi soltanto.', inv: 'Ha degli invitati: per avvisarli dei cambiamenti, modificalo in Google Calendar.' };
+const ext = (u, t) => `<a target="_blank" rel="noopener noreferrer" href="${esc(u)}">${t}</a>`;
+
+function info(e, k) {
+  const web = /^https:\/\//.test(e.l || '');
+  const g = /^https:\/\/(www|calendar)\.google\.com\//.test(e.h || '') ? e.h : '';
+  const meet = /^https:\/\/meet\.google\.com\//.test(e.m || '') ? e.m : '';
+  open(
+    e.t,
+    `<div><b>${long(k)}</b><br>${e.a ? `${e.a} – ${e.b}` : 'Tutto il giorno'}${e.d2 ? `<br><span class="dim">Dal ${fmt(e.d, { day: 'numeric', month: 'long' })} al ${fmt(e.d2, { day: 'numeric', month: 'long' })}</span>` : ''}<br>${e.K ? sq(e.k) + KAT[e.k] : ''}${e.r ? `<br><span class="dim">${REP[e.r]}</span>` : e.sid ? '<br><span class="dim">Si ripete</span>' : ''}</div>
+    ${e.K ? '' : `<div>${chipK(e.k)}<p class="dim" style="font-size:14px;padding-top:6px">Categoria scelta in base al titolo. Se la cambi, vale per tutti gli impegni con questo titolo.</p></div>`}
+    ${e.l ? `<div>${esc(e.l)}<br>${ext(web ? e.l : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.l), web ? 'Apri il link' : 'Apri in Google Maps')}</div>` : ''}${meet ? `<div>${ext(meet, 'Entra in Google Meet')}</div>` : ''}${e.n ? `<div class="dim" style="white-space:pre-line;overflow-wrap:anywhere">${esc(e.n)}</div>` : ''}${+e.p ? `<div class="dim">Promemoria: ${pro(e.p)}</div>` : ''}
+    ${e.ro ? `<p class="box">${e.cal ? `<b>${esc(e.cal)}</b><br>` : ''}${RO[e.ro]}</p>` : ''}
+    ${g ? `<div>${ext(g, 'Apri in Google Calendar')}</div>` : linked() ? '' : `<div class="box"><b>Portalo sul tuo calendario</b><div class="act" style="flex-wrap:wrap;margin-top:6px"><a class="lb" target="_blank" rel="noopener noreferrer" href="${esc(gcal(e))}">Apri in Google Calendar</a><button type="button" class="lb" data-ics="1">File per Outlook</button></div></div>`}
+    ${e.ro ? '' : e.sid ? '<div class="two"><button type="button" class="ok" data-med="1">Modifica solo questo</button><button type="button" class="ok" data-med="2">Modifica la serie</button></div>' : '<button type="button" class="ok" data-med="1">Modifica</button>'}`,
+    {
+      click: (D, b) => {
+        if (D.cat) {
+          put({ [tk(e.t)]: { k: D.cat } });
+          press(b);
+          redraw();
+        } else if (D.med) fEv(evs.find(x => x.id == e.id) || e, D.med == 2);
+        else if (D.ics) saveFile('impegno.ics', new Blob([ics(e)], { type: 'text/calendar' }));
+      }
+    }
+  );
+}
+
+// file .ics (RFC 5545), leggibile da Outlook e Google Calendar
+export function ics(e) {
+  const x = s => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const enc = new TextEncoder();
+  const fold = l => {
+    let o = '';
+    let n = 0;
+    for (const c of l) {
+      const b = enc.encode(c).length;
+      if (n + b > 74) {
+        o += '\r\n ';
+        n = 1;
+      }
+      o += c;
+      n += b;
+    }
+    return o;
+  };
+  const zone = (n, a, b, s, m, h) => [`BEGIN:${n}`, 'TZOFFSETFROM:' + a, 'TZOFFSETTO:' + b, 'TZNAME:' + s, `DTSTART:1970${h}`, `RRULE:FREQ=YEARLY;BYMONTH=${m};BYDAY=-1SU`, `END:${n}`];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Produttivita//IT', 'METHOD:PUBLISH', 'BEGIN:VTIMEZONE', 'TZID:Europe/Rome',
+    ...zone('DAYLIGHT', '+0100', '+0200', 'CEST', 3, '0329T020000'), ...zone('STANDARD', '+0200', '+0100', 'CET', 10, '1025T030000'), 'END:VTIMEZONE',
+    'BEGIN:VEVENT', `UID:${e.id}@produttivita`, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+    ...(e.a ? [`DTSTART;TZID=Europe/Rome:${st(e.d)}T${st(e.a)}00`, `DTEND;TZID=Europe/Rome:${st(e.d2 || e.d)}T${st(e.b)}00`] : [`DTSTART;VALUE=DATE:${st(e.d)}`, `DTEND;VALUE=DATE:${st(add(e.d2 || e.d, 1))}`]),
+    'SUMMARY:' + x(e.t), 'CATEGORIES:' + x(KAT[e.k]), ...(e.l ? ['LOCATION:' + x(e.l)] : []), ...(e.n ? ['DESCRIPTION:' + x(e.n)] : []), ...(e.r ? ['RRULE:FREQ=' + (e.r == 'd' ? 'DAILY' : 'WEEKLY')] : []),
+    ...(+e.p ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + x(e.t), `TRIGGER:-PT${e.p}M`, 'END:VALARM'] : []), 'END:VEVENT', 'END:VCALENDAR'];
+  return L.map(fold).join('\r\n') + '\r\n';
+}
+
+// ---- comandi ----
+export const nuovo = () => (sec == 'check' ? fItem() : fEv());
+$('two').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const D = b.dataset;
+  const again = a => $('two').querySelector(`[data-${a}="${D[a]}"]`)?.focus();
+  if (D.go) {
+    cur = add(cur, +D.go);
+    draw();
+    again('go');
+  } else if (D.vis) {
+    vis = D.vis;
+    draw(1);
+    $('two').querySelector('.mb[aria-current]').focus();
+  } else if (D.per) {
+    cur = addM(cur, +D.per);
+    draw();
+    again('per');
+  } else if (D.dd) {
+    cur = D.dd;
+    vis = 'day';
+    draw(1);
+    $('two').querySelector('.bk').focus();
+  } else if (D.day) {
+    cur = D.day;
+    draw();
+    again('day');
+  } else if (D.new) nuovo();
+  else if (D.ed) fItem(get(D.ed));
+  else if (D.ev) {
+    const k = D.on || cur;
+    info(at(k).find(x => x.id == D.ev), k);
+  }
+};
+$('two').onchange = e => {
+  const I = e.target.id;
+  if (I == 's-m' || I == 's-y') {
+    cur = addM(cur, ($('s-y').value - cur.slice(0, 4)) * 12 + ($('s-m').value - cur.slice(5, 7)));
+    draw();
+    return $(I).focus();
+  }
+  const c = e.target.dataset.ck;
+  if (!c) return;
+  const i = get(c);
+  const ch = { [`done:${cur}|${c.slice(5)}`]: e.target.checked ? { v: 1 } : null };
+  if (i.on && i.on < cur) ch[c] = { ...i, on: cur }; // spuntata in ritardo: passa a oggi
+  put(ch);
+  draw();
+  $('two').querySelector(`[data-ck="${c}"]`)?.focus();
+};
+let nt = 0;
+let waiting = null;
+export const flush = () => {
+  clearTimeout(nt);
+  if (waiting) put(waiting);
+  waiting = null;
+};
+$('two').oninput = e => {
+  if (e.target.id != 'nt') return;
+  const t = e.target.value;
+  waiting = { ['note:' + cur]: t.trim() ? { t } : null };
+  clearTimeout(nt);
+  nt = setTimeout(flush, 800);
+};
+$('two').addEventListener('focusout', e => e.target.id == 'nt' && flush());
+$('two').onsubmit = e => {
+  e.preventDefault();
+  const t = $('q-t').value.trim();
+  if (!t) return $('q-t').focus();
+  put({ ['item:' + newId()]: { t, on: cur, o: Date.now() } });
+  draw();
+  $('q-t').focus();
+};
