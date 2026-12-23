@@ -8,7 +8,10 @@ export const vista = v => (v ? (vis = v) : vis);
 let cur = now();
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
 const mon = k => add(k, -dow(k));
-export const today = () => (cur = now());
+/** Cambio di giorno: chi era su oggi, o riapre l'app, va al nuovo oggi; chi guarda un altro giorno ci resta. */
+export const oggi = (ieri, tornato) => {
+  if (tornato || cur == ieri) cur = now();
+};
 export function show(s) {
   if (s == 'diario') vis = 'month';
   sec = s;
@@ -68,7 +71,7 @@ const pro = p => PRO[p] || (p % 1440 == 0 ? `${p / 1440} giorni prima` : p % 60 
 
 // ---- pezzi di pagina ----
 const PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>';
-const oggi = () => (cur == now() ? '' : `<button data-day="${now()}" class="ol">Oggi</button>`);
+const vaiOggi = () => (cur == now() ? '' : `<button data-day="${now()}" class="ol">Oggi</button>`);
 const TI = (b, s) => `<div class="ph ti"><b>${b}</b><small>${s}</small></div>`;
 const strip = f => {
   const m = mon(cur);
@@ -78,7 +81,7 @@ const strip = f => {
   }).join('')}<button data-go="7" aria-label="Settimana successiva">›</button></div>`;
 };
 const head = (t, big, sub, s, b, x = '') =>
-  `<header><div class="w"><div class="b2"><h1 class="sr">${t}</h1>${x}${TI(long(cur), big == 'Libero' ? sub : big + (/^voci/.test(sub) ? ' ' : ', ') + sub[0].toLowerCase() + sub.slice(1))}${oggi()}<button class="nw" data-new="1">${b}</button></div><div class="d2"><div>${long(cur)}</div><div class="bg2">${big}</div><div class="s2">${sub}</div></div>${s}</div></header>`;
+  `<header><div class="w"><div class="b2"><h1 class="sr">${t}</h1>${x}${TI(long(cur), big == 'Libero' ? sub : big + (/^voci/.test(sub) ? ' ' : ', ') + sub[0].toLowerCase() + sub.slice(1))}${vaiOggi()}<button class="nw" data-new="1">${b}</button></div><div class="d2"><div>${long(cur)}</div><div class="bg2">${big}</div><div class="s2">${sub}</div></div>${s}</div></header>`;
 
 function check() {
   const all = items();
@@ -169,7 +172,7 @@ function mensile() {
   };
   const w = meta.cal;
   const fuori = w && linked() && (ds.at(-1) < w.da || f >= w.a);
-  return `<header class="per"><div class="w"><div class="b2"><h1 class="sr">Diario</h1><div class="pn"><button data-per="-1" aria-label="Mese precedente">‹</button><span class="my"><select id="s-m" aria-label="Mese">${opts(M.map((n, i) => [i + 1, cap(n)]), m)}</select><select id="s-y" aria-label="Anno">${opts(Array.from({ length: Math.max(c + 5, y) - a + 1 }, (_, i) => [a + i, a + i]), y)}</select></span><button data-per="1" aria-label="Mese successivo">›</button></div><span class="qn">${q}</span>${oggi()}<button class="nw" data-new="1">+ Impegno</button></div></div></header>
+  return `<header class="per"><div class="w"><div class="b2"><h1 class="sr">Diario</h1><div class="pn"><button data-per="-1" aria-label="Mese precedente">‹</button><span class="my"><select id="s-m" aria-label="Mese">${opts(M.map((n, i) => [i + 1, cap(n)]), m)}</select><select id="s-y" aria-label="Anno">${opts(Array.from({ length: Math.max(c + 5, y) - a + 1 }, (_, i) => [a + i, a + i]), y)}</select></span><button data-per="1" aria-label="Mese successivo">›</button></div><span class="qn">${q}</span>${vaiOggi()}<button class="nw" data-new="1">+ Impegno</button></div></div></header>
   <main class="w"><div class="mh" aria-hidden="true">${G.map(g => `<span>${g}</span>`).join('')}</div><div class="mg">${ds.map(cell).join('')}</div>${leg()}${fuori ? '<p class="dim" style="font-size:14px;padding-top:10px">Di questo mese vedi solo ciò che hai aggiunto qui: da Google arrivano gli ultimi 6 mesi e i prossimi 12.</p>' : ''}<div style="height:24px"></div></main>`;
 }
 

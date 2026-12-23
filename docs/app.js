@@ -6,7 +6,7 @@ import * as D from './diario.js';
 import CODICE from './codice.js';
 import qrcode from './lib/qrcode.mjs';
 
-export const VERSIONE = '1.0.ff03475';
+export const VERSIONE = '1.0.e0775c6';
 let sec = 'budget';
 let stale = false;
 
@@ -272,16 +272,23 @@ document.querySelectorAll('.gear').forEach(b => (b.onclick = settings));
 let was = tel();
 let oggi = now();
 let tocco = Date.now();
+// Al cambio di giorno le schermate che erano su oggi passano al nuovo giorno. Se è aperta una finestra o si sta scrivendo, si aspetta.
+const cambio = tornato => {
+  if (now() == oggi || dlgOpen() || typing()) return;
+  D.flush();
+  B.oggi(oggi);
+  D.oggi(oggi, tornato);
+  oggi = now();
+  B.ricorrenti();
+  draw();
+};
 const wake = () => {
   if (document.visibilityState == 'hidden') {
     D.flush();
     return S.hurry();
   }
   B.ricorrenti();
-  if (now() != oggi) {
-    oggi = D.today();
-    if (!dlgOpen()) draw();
-  }
+  cambio(true);
   S.sync();
 };
 
@@ -304,6 +311,7 @@ async function main() {
     else D.adatta();
   }).observe($('app'));
   document.addEventListener('visibilitychange', wake);
+  setInterval(() => document.visibilityState == 'visible' && cambio(), 3000);
   addEventListener('pagehide', D.flush);
   addEventListener('online', () => S.sync());
   setInterval(() => document.visibilityState == 'visible' && wake(), 300000);

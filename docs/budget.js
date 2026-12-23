@@ -20,6 +20,14 @@ let mon = +now().slice(5, 7) - 1;
 let q = '';
 let fc = '';
 let fm = String(mon);
+/** Cambio di giorno: chi guardava il mese in corso passa a quello nuovo, chi ne guardava un altro ci resta. */
+export const oggi = ieri => {
+  if (yr != +ieri.slice(0, 4) || (view != 'anno' && mon != +ieri.slice(5, 7) - 1)) return;
+  const [y, m] = now().split('-').map(Number);
+  if (fm == String(mon)) fm = String(m - 1);
+  yr = y;
+  mon = m - 1;
+};
 const pref = () => get('cfg:conta') || { x: true, i: false };
 
 const nf = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
