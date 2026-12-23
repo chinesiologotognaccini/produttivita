@@ -40,6 +40,15 @@ let tx = [];
 const Y = t => +t.d.slice(0, 4);
 const mo = t => +t.d.slice(5, 7) - 1;
 const isIn = t => INC.includes(t.c);
+/** A quale anno si riferisce una tassa, rispetto all'anno in cui è stata pagata. */
+const rif = t => (t.c != 4 || !t.y ? '' : t.y == Y(t) - 1 ? 'anno precedente' : t.y == Y(t) ? 'anno in corso' : '');
+/** Descrizione da mostrare: nelle tasse l'anno finale diventa «anno precedente» o «anno in corso». */
+const nome = t => {
+  const r = rif(t);
+  if (!r) return t.t || '';
+  if (!t.t) return t.y == Y(t) ? 'Acconto anno in corso' : 'Tasse anno precedente';
+  return t.t.endsWith(' ' + t.y) ? t.t.slice(0, -4) + r : t.t;
+};
 const net = t => t.a * (1 - (t.r || 0) / 100);
 const ok = t => pref().x || !t.x;
 const ofY = y => tx.filter(t => Y(t) == y);
@@ -91,10 +100,10 @@ function tasse(y) {
   const ac = r2(con * 0.4);
   const ai = r2(imp / 2);
   const v = [
-    ['Saldo contributi INPS ' + y, r2(con - w.inps), 0],
-    ['Saldo imposta ' + y, r2(imp - w.imp), 0],
-    ['Acconti contributi INPS ' + (y + 1), ac, ac],
-    ['Acconti imposta ' + (y + 1), ai, r2(imp - ai)]
+    ['Saldo contributi INPS, anno in corso', r2(con - w.inps), 0],
+    ['Saldo imposta, anno in corso', r2(imp - w.imp), 0],
+    ['Acconti contributi INPS, anno prossimo', ac, ac],
+    ['Acconti imposta, anno prossimo', ai, r2(imp - ai)]
   ];
   const l = sum(v, x => x[1]);
   const n = sum(v, x => x[2]);
@@ -148,7 +157,7 @@ const inArrivo = (y, m) => {
 const bar = (v, max, o) =>
   `<div class="tr"><i class="${o ? 'o' : ''}" style="width:${max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : v > 0 ? 100 : 0}%"></i></div>`;
 const mv = (t, full) => `<button class="mv" data-id="${t.key}"><span class="n">${+t.d.slice(8)}${full ? `<small>${M[mo(t)].slice(0, 3)}</small>` : ''}</span>
-  <span>${esc(t.t || C[t.c])}${t.x ? '<span class="tag">straordinaria</span>' : ''}${t.ric ? '<span class="tag">ricorrente</span>' : ''}${t.t ? `<small>${C[t.c]}</small>` : ''}${t.r ? `<small>lordo ${eur(t.a)}, tassa ${pct(t.r)}</small>` : ''}</span>
+  <span>${nome(t) ? esc(nome(t)) : C[t.c]}${t.x ? '<span class="tag">straordinaria</span>' : ''}${t.ric ? '<span class="tag">ricorrente</span>' : ''}${nome(t) ? `<small>${C[t.c]}</small>` : ''}${t.r ? `<small>lordo ${eur(t.a)}, tassa ${pct(t.r)}</small>` : ''}</span>
   <span class="n ${isIn(t) ? 'in' : ''}">${isIn(t) ? eur(net(t), 1) : eur(-t.a)}</span></button>`;
 const sort = l => [...l].sort((a, b) => (a.d == b.d ? b.u - a.u : a.d < b.d ? 1 : -1));
 const row = (n, v, sub, c = '') =>
@@ -191,7 +200,7 @@ function mese() {
 
 function lista() {
   const s = q.toLowerCase();
-  const l = sort(ofY(yr).filter(t => ok(t) && (fm === '' || mo(t) == fm) && (fc === '' || t.c == fc) && (!s || `${t.t || ''} ${C[t.c]} ${nf.format(t.a)}`.toLowerCase().includes(s))));
+  const l = sort(ofY(yr).filter(t => ok(t) && (fm === '' || mo(t) == fm) && (fc === '' || t.c == fc) && (!s || `${nome(t)} ${C[t.c]} ${nf.format(t.a)}`.toLowerCase().includes(s))));
   // stesse regole del bilancio, a meno che si guardi proprio quella categoria
   const via = [!pref().i && fc !== '5' && 5, fc !== '4' && 4].filter(c => c && l.some(t => t.c == c));
   const no = via.map(c => (c == 5 ? 'investimenti' : 'tasse pagate')).join(' e ');
@@ -201,16 +210,16 @@ function lista() {
 
 function box() {
   const a = tasse(yr);
-  const h = `${row(`Pagate per l’anno precedente (${yr - 1})`, a.cfg.p ?? a.p, a.cfg.p != null ? 'Inserito a mano' : `Uscite «Tasse» riferite al ${yr - 1}`)}
+  const h = `${row('Anno precedente, pagate', a.cfg.p ?? a.p, a.cfg.p != null ? 'Inserito a mano' : 'Tasse riferite all’anno precedente')}
   ${a.no > 0 ? row('Bolli e altri acconti da verificare', a.no, 'Quando sai l’anno, aprili in Movimenti e indicalo') : ''}
-  ${row(`Acconti ${yr} già versati`, a.now, `Uscite «Tasse» riferite al ${yr}`)}
-  ${row(`Previsione per l’anno futuro (${yr + 1})`, a.cfg.f ?? a.f, a.cfg.f != null ? 'Inserito a mano' : `Stima su ${eur(a.lor)} lordi tassati`)}
-  <table><thead><tr><th>Stima ${yr + 1}</th><th>Estate</th><th>Nov.</th></tr></thead><tbody>${a.v.map(x => `<tr><td>${x[0]}</td><td class="n">${sg(x[1])}</td><td class="n">${x[2] ? nf.format(x[2]) : '–'}</td></tr>`).join('')}</tbody><tfoot><tr><td>Totale</td><td class="n">${sg(a.l)}</td><td class="n">${nf.format(a.n)}</td></tr></tfoot></table>
+  ${row('Acconto anno in corso, pagato', a.now, 'Tasse riferite all’anno in corso')}
+  ${row('Previsione anno prossimo', a.cfg.f ?? a.f, a.cfg.f != null ? 'Inserito a mano' : `Stima su ${eur(a.lor)} lordi tassati`)}
+  <table><thead><tr><th>Stima anno prossimo</th><th>Estate</th><th>Nov.</th></tr></thead><tbody>${a.v.map(x => `<tr><td>${x[0]}</td><td class="n">${sg(x[1])}</td><td class="n">${x[2] ? nf.format(x[2]) : '–'}</td></tr>`).join('')}</tbody><tfoot><tr><td>Totale</td><td class="n">${sg(a.l)}</td><td class="n">${nf.format(a.n)}</td></tr></tfoot></table>
   <p class="dim" style="font-size:14px;padding:8px 0">Reddito ${pct(a.w.k)} del lordo, contributi ${pct(a.w.c)}, imposta ${pct(a.w.i)}. Stima indicativa, da confermare con il commercialista.</p>
   ${row('Trattenuto con le tue percentuali', a.acc, a.d.map(x => `${pct(x[0])} su ${eur(x[1])} lordi`).join('<br>') || 'Nessuna entrata tassata')}`;
   const m = '<button class="lk" data-do="tasse">Modifica</button>';
   const nota = '<p class="dim" style="font-size:14px;padding-bottom:8px">Le tasse pagate non entrano nelle uscite né nel bilancio, perché le entrate sono già contate al netto.</p>';
-  return fold('tax', 'Tasse', `${eur(a.cfg.f ?? a.f)} nel ${yr + 1}`, `<section id="tax"><div style="text-align:right">${m}</div>${nota}${h}</section>`, `<section id="tax"><div class="hd"><h2>Tasse</h2>${m}</div>${nota}${h}</section>`);
+  return fold('tax', 'Tasse', `${eur(a.cfg.f ?? a.f)} l’anno prossimo`, `<section id="tax"><div style="text-align:right">${m}</div>${nota}${h}</section>`, `<section id="tax"><div class="hd"><h2>Tasse</h2>${m}</div>${nota}${h}</section>`);
 }
 
 function anno() {
@@ -328,7 +337,7 @@ export function form(t) {
     `<div class="sg"><button type="button" data-k="0">Uscita</button><button type="button" data-k="1">Entrata</button></div>
     <label><span id="f-il">Importo in euro</span><input id="f-imp" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${txt(ed.a)}"></label>
     <div class="chips" id="f-c"></div><div id="f-tx"></div><div id="net" hidden></div>
-    <div class="two"><label>Data<input id="f-d" type="date" value="${ed.d}"></label><label>Descrizione (facoltativa)<input id="f-t" maxlength="60" autocomplete="off" value="${esc(ed.t)}"></label></div>
+    <div class="two"><label>Data<input id="f-d" type="date" value="${ed.d}"></label><label>Descrizione (facoltativa)<input id="f-t" maxlength="60" autocomplete="off" value="${esc(ed.t && nome(ed))}"></label></div>
     <label class="sw" id="f-xl"><input type="checkbox" id="f-x" ${ed.x ? 'checked' : ''}>Spesa straordinaria, da poter escludere dai conti</label>
     ${errBox}<div class="act">${t ? '<button type="button" data-del="1" class="over">Elimina</button>' : ''}<button class="ok">Salva</button></div>`,
     { submit: saveTx, input: inTx, click: clickTx },
@@ -344,7 +353,7 @@ function chips() {
   const a = +($('f-d').value || ed.d).slice(0, 4);
   $('f-tx').innerHTML =
     !ed.k && ed.c == 4
-      ? `${head('Anno di riferimento')}<div class="chips">${chip(ed.y == a - 1, a - 1, a - 1, 'y')}${chip(ed.y == a, a, `${a} (acconto)`, 'y')}${chip(!ed.y, 0, 'Non lo so', 'y')}</div>`
+      ? `${head('Anno di riferimento')}<div class="chips">${chip(ed.y == a - 1, a - 1, 'Anno precedente', 'y')}${chip(ed.y == a, a, 'Acconto anno in corso', 'y')}${chip(!ed.y, 0, 'Non lo so', 'y')}</div>`
       : taxed()
         ? `${head('Tasse')}<div class="chips">${RATE.map(v => chip(!ed.o && ed.r == v, v, v ? pct(v) : 'Non tassato', 'r')).join('')}${chip(ed.o, 'x', 'Tassato a…', 'r')}</div>${ed.o ? `<label style="margin-top:10px">Percentuale di tassa<input id="f-r" inputmode="decimal" autocomplete="off" placeholder="per esempio 20" value="${ed.r ? txt(ed.r) : ''}"></label>` : ''}`
         : '';
@@ -551,9 +560,9 @@ function formTax() {
   const f = (id, n, v, auto) => `<label>${n}<input id="t-${id}" inputmode="decimal" autocomplete="off" placeholder="Automatico: ${auto}" value="${txt(v)}"></label>`;
   open(
     `Tasse ${yr}`,
-    `<p class="dim">Lascia vuoto un campo per usare il calcolo automatico.</p>${f('p', `Pagate per l’anno precedente (${yr - 1}), in euro`, a.cfg.p, nf.format(a.p))}${f('f', `Previsione per l’anno futuro (${yr + 1}), in euro`, a.cfg.f, nf.format(a.f))}
+    `<p class="dim">Lascia vuoto un campo per usare il calcolo automatico.</p>${f('p', 'Anno precedente, pagate, in euro', a.cfg.p, nf.format(a.p))}${f('f', 'Previsione anno prossimo, in euro', a.cfg.f, nf.format(a.f))}
     <div class="two tre">${f('k', 'Reddito, % del lordo', a.cfg.k, txt(a.w.k))}${f('c', 'Contributi INPS, %', a.cfg.c, txt(a.w.c))}${f('i', 'Imposta, %', a.cfg.i, txt(a.w.i))}</div>
-    <p class="dim" style="font-size:14px">Dal prospetto del commercialista, per l’anno ${yr}:</p>${f('inps', `Acconti INPS ${yr}`, a.cfg.inps, nf.format(a.auto.inps))}${f('imp', `Acconti imposta ${yr}`, a.cfg.imp, nf.format(a.auto.imp))}${f('ver', `Contributi INPS versati durante il ${yr}`, a.cfg.ver, nf.format(a.auto.ver))}
+    <p class="dim" style="font-size:14px">Dal prospetto del commercialista, per l’anno in corso:</p>${f('inps', 'Acconti INPS, anno in corso', a.cfg.inps, nf.format(a.auto.inps))}${f('imp', 'Acconti imposta, anno in corso', a.cfg.imp, nf.format(a.auto.imp))}${f('ver', 'Contributi INPS versati nell’anno in corso', a.cfg.ver, nf.format(a.auto.ver))}
     ${errBox}<div class="act"><button class="ok">Salva</button></div>`,
     {
       submit: () => {
@@ -600,7 +609,7 @@ export function book() {
   sheet(
     'Movimenti',
     [['Data', 'Tipo', 'Categoria', 'Descrizione', 'Importo', 'Tassa %', 'Netto', 'Straordinaria'],
-      ...sort(T).reverse().map(t => [{ t: 'n', v: serial(t.d), z: 'dd/mm/yyyy' }, isIn(t) ? 'Entrata' : t.c == 5 ? 'Investimento' : t.c == 4 ? 'Tassa' : 'Uscita', C[t.c], t.t || '', t.a, t.r || 0, r2(net(t)), t.x ? 'sì' : ''])],
+      ...sort(T).reverse().map(t => [{ t: 'n', v: serial(t.d), z: 'dd/mm/yyyy' }, isIn(t) ? 'Entrata' : t.c == 5 ? 'Investimento' : t.c == 4 ? 'Tassa' : 'Uscita', C[t.c], nome(t), t.a, t.r || 0, r2(net(t)), t.x ? 'sì' : ''])],
     [12, 13, 26, 26, 12, 9, 12, 13]
   );
   const F = (f, v) => ({ t: 'n', f, v });
@@ -631,9 +640,9 @@ export function book() {
   const a = tasse(yr);
   sheet(
     'Tasse',
-    [['Voce', 'Estate', 'Novembre', 'Totale'], [`Pagate per l’anno precedente (${yr - 1})`, '', '', a.cfg.p ?? a.p], ['Bolli e altri acconti da verificare', '', '', a.no], [`Acconti ${yr} già versati`, '', '', a.now], [`Stima ${yr + 1}`],
+    [['Voce', 'Estate', 'Novembre', 'Totale'], ['Anno precedente, pagate', '', '', a.cfg.p ?? a.p], ['Bolli e altri acconti da verificare', '', '', a.no], ['Acconto anno in corso, pagato', '', '', a.now], ['Stima anno prossimo'],
       ...a.v.map((x, i) => [x[0], x[1], x[2], F(`B${i + 6}+C${i + 6}`, x[1] + x[2])]),
-      [`Totale stimato ${yr + 1}`, F('SUM(B6:B9)', a.l), F('SUM(C6:C9)', a.n), F('SUM(D6:D9)', a.l + a.n)], [`Previsione ${yr + 1} usata`, '', '', a.cfg.f ?? a.f], ['Trattenuto con le percentuali delle entrate', '', '', a.acc], [`Entrate lorde tassate ${yr}`, '', '', a.lor], ['Reddito, % del lordo', '', '', a.w.k], ['Contributi INPS, %', '', '', a.w.c], ['Imposta, %', '', '', a.w.i]],
+      ['Totale stimato anno prossimo', F('SUM(B6:B9)', a.l), F('SUM(C6:C9)', a.n), F('SUM(D6:D9)', a.l + a.n)], ['Previsione anno prossimo usata', '', '', a.cfg.f ?? a.f], ['Trattenuto con le percentuali delle entrate', '', '', a.acc], ['Entrate lorde tassate, anno in corso', '', '', a.lor], ['Reddito, % del lordo', '', '', a.w.k], ['Contributi INPS, %', '', '', a.w.c], ['Imposta, %', '', '', a.w.i]],
     [44, 13, 13, 13]
   );
   return new Uint8Array(X.write(w, { type: 'array', bookType: 'xlsx' }));
