@@ -270,6 +270,31 @@ const send = (op, msg) => {
   toast(msg, () => u() || toast('È già arrivato a Google: modificalo di nuovo dall’impegno.'));
 };
 
+// Luoghi già usati negli impegni, dai più frequenti. Si cercano sul dispositivo, quindi anche senza rete.
+const piano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function luoghi(q) {
+  const n = new Map();
+  const visti = new Set();
+  for (const e of evs) {
+    const l = e.l?.trim();
+    const chi = l + '|' + (e.sid || e.id); // una serie conta una volta sola
+    if (!l || visti.has(chi)) continue;
+    visti.add(chi);
+    n.set(l, (n.get(l) || 0) + 1);
+  }
+  const w = piano(q).split(/\s+/).filter(Boolean);
+  return [...n]
+    .filter(([l]) => l != q.trim() && (w.length ? w.every(x => piano(l).includes(x)) : !/^https?:/.test(l)))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([l]) => l);
+}
+function suggerisci() {
+  const l = luoghi($('g-l').value);
+  $('g-ls').innerHTML = l.map(x => `<button type="button" data-luogo="${esc(x)}">${esc(x)}</button>`).join('');
+  $('g-ls').hidden = !l.length;
+}
+
 function fEv(e, serie) {
   const E = e ? { l: '', n: '', a: '', b: '', r: '', p: 0, ...e } : { t: '', d: cur, a: '09:00', b: '10:00', l: '', n: '', r: '', p: 30, k: 'l' };
   let k = E.k;
@@ -283,7 +308,7 @@ function fEv(e, serie) {
   const tutta = serie || (e?.mio && e.r); // «Elimina» toglie anche i giorni passati
   open(
     e ? (serie ? 'Modifica tutta la serie' : fisso ? 'Modifica solo questo' : 'Modifica impegno') : 'Nuovo impegno',
-    `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k)}<label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label>
+    `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k)}<label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label><div id="g-ls" class="ls" role="group" aria-label="Luoghi già usati" hidden></div>
     <div class="two" style="align-items:end">${serie ? '<span class="dim">Vale per tutte le date</span>' : `<label>Data<input id="g-da" type="date" value="${E.d}"></label>`}<label class="sw" ${serie ? 'hidden' : ''}><input type="checkbox" id="g-w" ${E.a ? '' : 'checked'}>Tutto il giorno</label></div>
     <div class="two" id="g-h" ${E.a ? '' : 'hidden'}><label>Inizio<input id="g-a" type="time" value="${E.a || '09:00'}"></label><label>Fine<input id="g-b" type="time" value="${E.b || '10:00'}"></label></div>
     ${E.d2 && !serie ? `<p class="dim" style="font-size:14px">Dura fino a ${long(E.d2).toLowerCase()}. Se cambi la data, si sposta tutto.</p>` : ''}
@@ -292,6 +317,7 @@ function fEv(e, serie) {
     <label>Dettagli<textarea id="g-n" rows="2" maxlength="2000">${esc(E.n)}</textarea></label>${errBox}${tutta ? `<p class="box" id="g-c" role="alert" hidden>Elimini <b>tutta la serie, anche gli impegni passati</b>.${vecchio ? '' : ' Per interromperla e tenere quelli passati, scegli invece una data in «Ripeti fino al» e salva.'}</p>` : ''}<div class="act">${e ? `<button type="button" data-del="1" class="over">${tutta ? 'Elimina la serie' : 'Elimina'}</button>` : ''}<button class="ok">Salva</button></div>`,
     {
       input: t => {
+        if (t.id == 'g-l') suggerisci();
         if (t.id == 'g-r') $('g-u').hidden = !t.value;
         if (t.id == 'g-w') $('g-h').hidden = t.checked;
         if (t.id == 'g-a' && t.value && $('g-b').value <= t.value && !E.d2) {
@@ -303,6 +329,9 @@ function fEv(e, serie) {
         if (D.cat) {
           k = D.cat;
           press(b);
+        } else if (D.luogo) {
+          $('g-l').value = D.luogo;
+          $('g-ls').hidden = true;
         } else if (D.script) document.dispatchEvent(new Event('script'));
         else if (D.del) {
           if (tutta && $('g-c').hidden) {
@@ -347,6 +376,13 @@ function fEv(e, serie) {
     'g-t'
   );
 }
+
+// i suggerimenti compaiono toccando «Luogo» e spariscono passando a un altro campo
+$('dlg').addEventListener('focusin', e => {
+  if (!$('g-ls')) return;
+  if (e.target.id == 'g-l') suggerisci();
+  else if (!e.target.closest('#g-ls')) $('g-ls').hidden = true;
+});
 
 const st = x => x.replace(/[-:]/g, '');
 const regola = e => `FREQ=${e.r == 'd' ? 'DAILY' : 'WEEKLY'}${e.fino ? ';UNTIL=' + (e.a ? st(new Date(+day(e.fino) + 864e5 - 1000).toISOString().slice(0, 19)) + 'Z' : st(e.fino)) : ''}`;

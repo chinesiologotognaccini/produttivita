@@ -107,7 +107,7 @@ export function open(title, html, handlers, focus) {
   }
   H = handlers || {};
   d.setAttribute('aria-label', title);
-  d.innerHTML = `<div class="hd"><h2>${esc(title)}</h2><button type="button" data-no="1">Chiudi</button></div>${html}`;
+  d.innerHTML = `<div class="hd"><h2>${esc(title)}</h2><button type="button" class="x" data-no="1" aria-label="Chiudi"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${html}`;
   d.scrollTop = 0;
   $('veil').hidden = false;
   $('in').inert = true;
@@ -150,7 +150,8 @@ $('dlg').oninput = e => {
   H.input?.(e.target);
 };
 $('veil').onclick = e => {
-  if (e.target.id == 'veil') return shut();
+  // un tocco fuori non chiude: si perderebbe quello che si sta scrivendo
+  if (e.target.id == 'veil') return;
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.no) shut();
