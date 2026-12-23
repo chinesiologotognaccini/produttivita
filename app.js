@@ -301,6 +301,7 @@ async function main() {
       if (typing() || dlgOpen()) stale = true;
       else draw();
     } else if (sec == 'budget') B.chart();
+    else D.adatta();
   }).observe($('app'));
   document.addEventListener('visibilitychange', wake);
   addEventListener('pagehide', D.flush);

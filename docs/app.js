@@ -6,7 +6,7 @@ import * as D from './diario.js';
 import CODICE from './codice.js';
 import qrcode from './lib/qrcode.mjs';
 
-export const VERSIONE = '1.0.d7f4ccb';
+export const VERSIONE = '1.0.ff03475';
 let sec = 'budget';
 let stale = false;
 
@@ -301,6 +301,7 @@ async function main() {
       if (typing() || dlgOpen()) stale = true;
       else draw();
     } else if (sec == 'budget') B.chart();
+    else D.adatta();
   }).observe($('app'));
   document.addEventListener('visibilitychange', wake);
   addEventListener('pagehide', D.flush);

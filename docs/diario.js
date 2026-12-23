@@ -164,8 +164,8 @@ function mensile() {
   const a = Math.min(c - 5, y);
   const cell = k => {
     const l = at(k);
-    const v = l.length > 3 ? 2 : 3;
-    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.ro && !tel() ? `${LOCK} ` : ''}${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}${e.ro && tel() ? ` ${LOCK}` : ''}</button>`).join('')}${l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
+    const v = tel() ? 9 : l.length > 3 ? 2 : 3; // sul telefono ci pensa adatta()
+    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.ro && !tel() ? `${LOCK} ` : ''}${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}${e.ro && tel() ? ` ${LOCK}` : ''}</button>`).join('')}${tel() && l.length ? `<span class="mo" data-n="${l.length}" hidden></span>` : l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
   };
   const w = meta.cal;
   const fuori = w && linked() && (ds.at(-1) < w.da || f >= w.a);
@@ -177,7 +177,31 @@ export function draw(top) {
   build();
   const y = $('two').scrollTop;
   $('two').innerHTML = sec == 'check' ? check() : vis == 'day' ? giorno() : mensile();
+  $('two').classList.toggle('mese', sec == 'diario' && vis == 'month');
   $('two').scrollTop = top ? 0 : y;
+  adatta();
+}
+
+/** Sul telefono il mese sta tutto nello schermo: in ogni giorno si mostrano gli impegni che entrano, poi "+N". */
+export function adatta() {
+  if (!tel() || !$('two').classList.contains('mese')) return;
+  const celle = [...$('two').querySelectorAll('.mc:has(.me)')].map(c => ({ c, me: [...c.querySelectorAll('.me')], mo: c.querySelector('.mo') }));
+  for (const { c, me, mo } of celle) {
+    c.classList.remove('fit');
+    mo.hidden = true;
+    me.forEach(e => (e.hidden = false));
+  }
+  const oltre = x => x.c.scrollHeight > x.c.clientHeight + 1;
+  const strette = celle.filter(oltre);
+  strette.forEach(x => x.c.classList.add('fit')); // nomi su una riga sola
+  for (const x of strette.filter(oltre)) {
+    x.mo.hidden = false;
+    for (let i = x.me.length - 1; i >= 0; i--) {
+      x.me[i].hidden = true;
+      x.mo.textContent = '+' + (x.mo.dataset.n - i);
+      if (!oltre(x)) break;
+    }
+  }
 }
 
 // ---- finestra di una voce ----
@@ -407,6 +431,55 @@ $('two').onchange = e => {
   draw();
   $('two').querySelector(`[data-ck="${c}"]`)?.focus();
 };
+
+// Telefono, vista mese: un gesto verso l'alto passa al mese dopo, uno verso il basso a quello prima.
+let dito = null;
+let trascinato = 0;
+let attesa = 0;
+const griglia = () => $('two').querySelector('.mg');
+const calmo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+$('two').addEventListener('pointerdown', e => {
+  dito = e.isPrimary && e.pointerType != 'mouse' && tel() && $('two').classList.contains('mese') && !e.target.closest('select') ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), via: false } : null;
+});
+$('two').addEventListener('pointermove', e => {
+  if (!dito || e.pointerId != dito.id) return;
+  const dy = e.clientY - dito.y;
+  if (!dito.via && Math.hypot(e.clientX - dito.x, dy) > 10) {
+    dito.via = true;
+    $('two').setPointerCapture(dito.id);
+  }
+  if (dito.via && !calmo()) griglia().style.transform = `translateY(${Math.max(-60, Math.min(60, dy / 3))}px)`;
+});
+const lascia = e => {
+  if (!dito || e.pointerId != dito.id) return;
+  const { x, y, t, via } = dito;
+  dito = null;
+  if (!via) {
+    // subito dopo uno scorrimento il browser a volte ignora il primo tocco: in quel caso lo si completa qui
+    const b = e.type == 'pointerup' && Date.now() - t < 500 && e.target.closest?.('button');
+    if (b) attesa = setTimeout(() => {
+      if (b.isConnected) b.click();
+      trascinato = Date.now();
+    }, 80);
+    return;
+  }
+  trascinato = Date.now();
+  griglia().style.transform = '';
+  const dy = e.clientY - y;
+  if (e.type == 'pointercancel' || Math.abs(dy) < 45 || Math.abs(dy) < Math.abs(e.clientX - x)) return;
+  const n = dy < 0 ? 1 : -1;
+  cur = addM(cur, n);
+  draw(1);
+  if (!calmo()) griglia().animate([{ transform: `translateY(${n * 90}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+};
+$('two').addEventListener('pointerup', lascia);
+$('two').addEventListener('pointercancel', lascia);
+// dopo uno scorrimento il dito che si alza non deve aprire un giorno
+$('two').addEventListener('click', e => {
+  clearTimeout(attesa);
+  if (Date.now() - trascinato < 350) e.stopImmediatePropagation();
+}, true);
+
 let nt = 0;
 let waiting = null;
 export const flush = () => {
