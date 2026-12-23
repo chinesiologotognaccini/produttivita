@@ -6,7 +6,7 @@ import * as D from './diario.js';
 import CODICE from './codice.js';
 import qrcode from './lib/qrcode.mjs';
 
-export const VERSIONE = '1.0.8960124';
+export const VERSIONE = '1.0.d9b60a0';
 let sec = 'budget';
 let stale = false;
 
@@ -95,7 +95,7 @@ function settings() {
   open(
     'Impostazioni',
     `<section class="box"><b>Google Calendar e copia tra dispositivi</b><p id="st-now" class="dim" style="padding-block:4px 10px"></p>
-    ${on ? '<div class="chips"><button type="button" data-a="sync">Sincronizza ora</button><button type="button" data-a="altro">Collega un altro dispositivo</button><button type="button" data-a="scollega">Scollega</button></div>' : '<div class="chips"><button type="button" data-a="google">Collega Google</button><button type="button" data-a="incolla">Ho già un codice</button></div>'}</section>
+    ${on ? '<div class="chips"><button type="button" data-a="sync">Sincronizza ora</button><button type="button" data-a="altro">Collega un altro dispositivo</button><button type="button" data-a="scollega">Scollega</button></div>' + (S.meta.v < 2 ? '<p style="padding-block:12px 8px">C’è uno script Google più veloce. Aggiornarlo è facoltativo e richiede un paio di minuti dal PC.</p><button type="button" class="lb" data-a="script">Aggiorna lo script</button>' : '') : '<div class="chips"><button type="button" data-a="google">Collega Google</button><button type="button" data-a="incolla">Ho già un codice</button></div>'}</section>
     <section class="box"><b>I tuoi dati</b><p class="dim" style="padding-block:4px 10px">La copia di sicurezza contiene budget, check list, note e impegni creati qui. Conservala in un posto privato.</p><div class="chips"><button type="button" data-a="salva">Salva una copia</button><button type="button" data-a="carica">Carica un file</button></div><input type="file" id="s-f" accept=".json,application/json" hidden></section>
     <p class="dim" style="font-size:14px">Versione ${VERSIONE}</p>`,
     {
@@ -103,6 +103,7 @@ function settings() {
         if (d.a == 'google') guida();
         else if (d.a == 'incolla') incolla();
         else if (d.a == 'altro') altro();
+        else if (d.a == 'script') aggiorna();
         else if (d.a == 'sync') S.sync();
         else if (d.a == 'scollega') {
           if (b.dataset.sure) {
@@ -155,6 +156,30 @@ async function guida() {
     {
       click: d => d.a == 'copia' && copy(CODICE.replace('__CHIAVE__', k), 'Script copiato'),
       submit: () => prova({ url: $('l-u').value.trim(), key: k })
+    }
+  );
+}
+function aggiorna() {
+  open(
+    'Aggiorna lo script Google',
+    `<p class="dim">I tuoi dati e i dispositivi collegati restano come sono.</p>
+    <ol class="ol2"><li>Apri il foglio Google «Produttività», poi <b>Estensioni</b> e <b>Apps Script</b>.</li>
+    <li>Cancella tutto lo script e incolla quello nuovo.<br><button type="button" class="lb" data-a="copia">Copia lo script</button></li>
+    <li>Salva con il dischetto.</li>
+    <li>Premi <b>Esegui il deployment</b>, poi <b>Gestisci deployment</b>. Non scegliere «Nuovo deployment»: cambierebbe l’indirizzo.</li>
+    <li>Premi la <b>matita</b>. In <b>Versione</b> scegli <b>Nuova versione</b>, poi premi <b>Esegui il deployment</b>.</li></ol>
+    <div class="act"><button class="ok" id="l-ok">Ho finito, controlla</button></div>${errBox}`,
+    {
+      click: d => d.a == 'copia' && copy(CODICE.replace('__CHIAVE__', S.meta.link.key), 'Script copiato'),
+      submit: async () => {
+        $('l-ok').disabled = true;
+        await S.sync();
+        if (!$('l-ok')) return;
+        $('l-ok').disabled = false;
+        if (S.meta.v < 2) return bad(S.syncError == 'offline' ? 'Sei offline: collega la rete e riprova.' : 'Risponde ancora lo script di prima. Controlla di aver scelto «Nuova versione» e riprova.');
+        shut();
+        toast('Script aggiornato');
+      }
     }
   );
 }
@@ -218,8 +243,12 @@ document.querySelectorAll('.gear').forEach(b => (b.onclick = settings));
 
 let was = tel();
 let oggi = now();
+let tocco = Date.now();
 const wake = () => {
-  if (document.visibilityState == 'hidden') return D.flush();
+  if (document.visibilityState == 'hidden') {
+    D.flush();
+    return S.hurry();
+  }
   B.ricorrenti();
   if (now() != oggi) {
     oggi = D.today();
@@ -249,6 +278,9 @@ async function main() {
   addEventListener('pagehide', D.flush);
   addEventListener('online', () => S.sync());
   setInterval(() => document.visibilityState == 'visible' && wake(), 300000);
+  // Con l'app in uso si cercano novità ogni 15 secondi, se resta aperta senza toccarla ogni minuto.
+  for (const e of ['pointerdown', 'pointermove', 'keydown', 'scroll']) addEventListener(e, () => (tocco = Date.now()), { passive: true, capture: true });
+  setInterval(() => document.visibilityState == 'visible' && navigator.onLine && S.poll(Date.now() - tocco < 120000 ? 15000 : 60000), 3000);
   if (location.hash.includes(TOK)) {
     const t = location.hash.slice(1);
     history.replaceState(null, '', location.pathname);

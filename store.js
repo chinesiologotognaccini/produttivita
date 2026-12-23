@@ -3,7 +3,7 @@
 // Tra due versioni dello stesso record vince la più recente.
 const DB = 'produttivita';
 const recs = new Map();
-export const meta = { since: 0, cal: null, hash: '', link: null, last: 0 };
+export const meta = { since: 0, cal: null, hash: '', link: null, last: 0, v: 1 }; // v: versione dello script Google
 let ops = []; // modifiche al calendario non ancora arrivate a Google
 let db = null;
 let lastU = 0;
@@ -125,16 +125,19 @@ export const linked = () => !!meta.link;
 export const pending = () => ops.length + [...recs.values()].filter(r => !r.s).length;
 export const calOps = () => ops;
 export function calOp(op) {
-  ops = compact([...ops, { ...op, uid: newId() }]);
+  // un'eliminazione aspetta quanto dura «Annulla», il resto parte subito
+  const w = op.op == 'del' ? HOLD : 0;
+  ops = compact([...ops, { ...op, uid: newId(), ...(w ? { w: Date.now() + w } : {}) }]);
   write([], ['ops']);
-  later();
+  later(w || SOON);
 }
+const held = o => o.w > Date.now() && o.w <= Date.now() + HOLD;
 /** Per «Annulla»: rimette la coda com'era, finché la modifica non è partita verso Google. */
 export function calUndo() {
   const was = ops;
-  const sent = meta.last;
+  const sent = gen;
   return () => {
-    if (busy || meta.last != sent) return false;
+    if (gen != sent) return false;
     ops = was;
     write([], ['ops']);
     later();
@@ -143,7 +146,7 @@ export function calUndo() {
 }
 // Un impegno creato e poi modificato prima dell'invio resta un solo «nuovo».
 function compact(l) {
-  if (busy) return l;
+  if (flying) return l;
   const out = [];
   for (const o of l) {
     const i = out.findIndex(x => x.op == 'new' && x.id == o.id);
@@ -155,14 +158,48 @@ function compact(l) {
 }
 
 // ---- sincronizzazione ----
+const SOON = 400;
+const HOLD = 6500;
+const CAL = 60000; // ogni quanto rileggere il calendario, se lo script sa rispondere senza
 let busy = false;
+let loud = false; // solo gli invii e le richieste a mano si vedono come «Sincronizzo…»
+let flying = false; // modifiche al calendario in viaggio
+let gen = 0; // invii di modifiche al calendario già partiti
+let calAt = 0; // ultima lettura del calendario
+let primed = false; // la prossima richiesta deve rileggere il calendario
+let calC = null; // ultima modifica al calendario vista, fatta da uno dei dispositivi
+let tried = 0;
 let timer = 0;
+let at = 0;
 export let syncError = '';
-export const syncing = () => busy;
-function later() {
+export const syncing = () => busy && loud;
+function plan(ms) {
+  const t = Date.now() + ms;
+  if (timer && at <= t) return;
   clearTimeout(timer);
-  timer = setTimeout(sync, 2500);
+  at = t;
+  timer = setTimeout(() => {
+    timer = 0;
+    if (primed || pending()) go();
+  }, ms);
+}
+function later(ms = SOON) {
+  plan(ms);
   emit('stato');
+}
+/** Sincronizza tutto adesso: all'apertura, al ritorno sull'app o a mano. */
+export function sync() {
+  calAt = 0;
+  return go(true);
+}
+/** Controllo periodico: cerca novità solo se è passato abbastanza tempo dall'ultimo contatto. */
+export function poll(ms) {
+  if (Date.now() - tried >= (syncError ? Math.max(ms, 60000) : ms)) go();
+}
+/** L'app sta per essere chiusa: ciò che è in attesa parte subito. */
+export function hurry() {
+  ops = ops.map(({ w, ...o }) => o);
+  if (pending()) go();
 }
 const LINK = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/;
 export const validUrl = u => LINK.test(u);
@@ -171,17 +208,19 @@ async function call(link, body) {
   // Senza intestazioni particolari il browser invia una richiesta «semplice», accettata da Apps Script.
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), 90000);
+  const txt = JSON.stringify({ ...body, k: link.key });
   try {
     const r = await fetch(link.url, {
       method: 'POST',
-      body: JSON.stringify({ ...body, k: link.key }),
+      body: txt,
+      keepalive: txt.length < 20000, // l'invio finisce anche se l'app viene chiusa
       credentials: 'omit',
       signal: c.signal
     });
-    const txt = await r.text();
+    const res = await r.text();
     let j;
     try {
-      j = JSON.parse(txt);
+      j = JSON.parse(res);
     } catch {
       throw new Error('Lo script Google non risponde come previsto. Controlla che l’accesso sia impostato su «Chiunque».');
     }
@@ -200,9 +239,9 @@ export async function connect(url, key) {
   const link = { url: url.trim(), key };
   if (!validUrl(link.url)) throw new Error('L’indirizzo deve iniziare con https://script.google.com e finire con /exec.');
   await call(link, { op: 'prova' });
-  Object.assign(meta, { link, since: 0, hash: '', cal: null });
+  Object.assign(meta, { link, since: 0, hash: '', cal: null, v: 1 });
   recs.forEach(r => (r.s = 0)); // il nuovo archivio potrebbe essere vuoto
-  await write([...recs.values()], ['link', 'since', 'hash', 'cal']);
+  await write([...recs.values()], ['link', 'since', 'hash', 'cal', 'v']);
   return sync();
 }
 export async function disconnect() {
@@ -212,25 +251,35 @@ export async function disconnect() {
 }
 
 const MAX = 1500;
-export async function sync() {
+async function go(hand) {
   if (!meta.link || busy) return;
+  tried = Date.now();
   if (!navigator.onLine) {
     syncError = 'offline';
     return emit('stato');
   }
   busy = true;
-  emit('stato');
   let more = false;
   let changed = false;
   try {
     const link = meta.link;
     const out = [...recs.values()].filter(r => !r.s).slice(0, MAX);
     const sent = new Map(out.map(r => [r.key, r.u]));
-    const sentOps = ops.slice(0, 40);
+    const stop = ops.findIndex(held); // l'ordine va rispettato
+    const sentOps = ops.slice(0, stop < 0 ? 40 : Math.min(stop, 40));
+    // Con lo script aggiornato il calendario si legge solo quando serve: budget e check list viaggiano da soli.
+    const due = Date.now() - calAt >= CAL;
+    const full = meta.v < 2 || sentOps.length > 0 || primed || (due && calAt > 0);
+    primed = due && !full;
+    flying = sentOps.length > 0;
+    if (flying) gen++;
+    loud = !!(hand || out.length || flying);
+    if (loud) emit('stato');
     const j = await call(link, {
       op: 'sync',
       since: meta.since,
       hash: meta.hash,
+      cal: full ? 1 : 0,
       recs: out.map(({ s, ...r }) => r),
       ops: sentOps
     });
@@ -256,21 +305,28 @@ export async function sync() {
       meta.hash = j.hash;
       changed = true;
     }
-    meta.since = j.n;
+    if (full) {
+      calAt = Date.now();
+      calC = j.c;
+    } else if (j.c != calC) primed = true;
     meta.last = Date.now();
-    await write([...touched.values()], ['since', 'cal', 'hash', 'last', 'ops']);
+    // se non c'è niente di nuovo non si scrive: così le altre schede aperte non si ridisegnano
+    if (touched.size || j.cal || done.size || meta.since != j.n || meta.v != (j.v || 1)) {
+      meta.since = j.n;
+      meta.v = j.v || 1;
+      await write([...touched.values()], ['since', 'cal', 'hash', 'last', 'ops', 'v']);
+    }
     syncError = j.warn || '';
-    more = [...recs.values()].some(r => !r.s) || (ops.length > 0 && done.size > 0);
+    more = primed || [...recs.values()].some(r => !r.s) || (done.size > 0 && ops.length > 0 && !held(ops[0]));
   } catch (e) {
     syncError = e.message;
   } finally {
-    busy = false;
+    busy = flying = false;
   }
   emit(changed ? 'dati' : 'stato');
-  if (more) {
-    clearTimeout(timer);
-    timer = setTimeout(sync, 500);
-  }
+  const wait = ops.find(held);
+  if (more) plan(50);
+  else if (wait) plan(Math.max(50, wait.w - Date.now() + 50));
 }
 
 // ---- copia di sicurezza ----

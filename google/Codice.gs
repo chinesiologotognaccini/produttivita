@@ -4,6 +4,7 @@
  * Il foglio «Dati» conserva la copia comune a PC e telefono: non modificarlo a mano.
  */
 const CHIAVE = '__CHIAVE__';
+const VERSIONE = 2;
 const FUSO = 'Europe/Rome';
 const COLORI = { l: '11', r: '10', s: '7', p: '3' };
 
@@ -48,8 +49,10 @@ function foglio() {
 }
 
 function sincronizza(q) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  // Chi chiede solo se ci sono novità non aspetta gli altri dispositivi.
+  const invia = (q.recs && q.recs.length) || (q.ops && q.ops.length);
+  const lock = invia ? LockService.getScriptLock() : null;
+  if (lock) lock.waitLock(30000);
   let recs, n;
   const fatte = [];
   const avvisi = [];
@@ -119,9 +122,13 @@ function sincronizza(q) {
       return false;
     });
   } finally {
-    lock.releaseLock();
+    if (lock) lock.releaseLock();
   }
-  const out = { ok: true, n: n, recs: recs, done: fatte, warn: avvisi[0] || '' };
+  // «c» cambia a ogni modifica al calendario fatta dall'app: così gli altri dispositivi sanno di doverlo rileggere
+  const props = PropertiesService.getScriptProperties();
+  if (fatte.length) props.setProperty('c', String(Date.now()));
+  const out = { ok: true, v: VERSIONE, c: props.getProperty('c') || '', n: n, recs: recs, done: fatte, warn: avvisi[0] || '' };
+  if (q.cal === 0) return out; // il calendario non serve in questa richiesta
   const cal = leggi();
   const h = Utilities.base64Encode(
     Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(cal), Utilities.Charset.UTF_8)
@@ -203,22 +210,37 @@ function applica(o) {
   }
 }
 
+const CAMPI =
+  'nextPageToken,defaultReminders,items(id,status,summary,description,location,start,end,recurringEventId,reminders,' +
+  'extendedProperties,colorId,htmlLink,hangoutLink,attendees,organizer,eventType)';
+
+/** Calendari da mostrare. L'elenco cambia di rado: si tiene da parte per dieci minuti. */
+function calendari() {
+  const cache = CacheService.getScriptCache();
+  const pronti = cache.get('calendari');
+  if (pronti) return JSON.parse(pronti);
+  const cals = [];
+  let token;
+  do {
+    const l = Calendar.CalendarList.list({ pageToken: token, maxResults: 100 });
+    (l.items || []).forEach(c => {
+      if (c.primary || (c.selected && !/#(holiday|contacts)@/.test(c.id)))
+        cals.push({ id: c.id, primary: !!c.primary, summary: c.summaryOverride || c.summary });
+    });
+    token = l.nextPageToken;
+  } while (token);
+  const testo = JSON.stringify(cals);
+  if (testo.length < 90000) cache.put('calendari', testo, 600);
+  return cals;
+}
+
 function leggi() {
   const ora = new Date();
   // Finestra a mesi interi: così l'impronta cambia solo quando cambiano gli impegni.
   const da = new Date(ora.getFullYear(), ora.getMonth() - 6, 1);
   const a = new Date(ora.getFullYear(), ora.getMonth() + 13, 1);
   const out = [];
-  let token;
-  const cals = [];
-  do {
-    const l = Calendar.CalendarList.list({ pageToken: token, maxResults: 100 });
-    (l.items || []).forEach(c => {
-      if (c.primary || (c.selected && !/#(holiday|contacts)@/.test(c.id))) cals.push(c);
-    });
-    token = l.nextPageToken;
-  } while (token);
-  cals.forEach(c => {
+  calendari().forEach(c => {
     let t;
     do {
       const l = Calendar.Events.list(c.id, {
@@ -228,6 +250,7 @@ function leggi() {
         orderBy: 'startTime',
         maxResults: 2500,
         timeZone: FUSO,
+        fields: CAMPI,
         pageToken: t
       });
       (l.items || []).forEach(e => {
@@ -270,7 +293,7 @@ function evento(e, c, base) {
   if (e.colorId) v.c = e.colorId;
   if (e.htmlLink) v.h = e.htmlLink;
   if (e.hangoutLink) v.m = e.hangoutLink;
-  if (!c.primary) v.cal = c.summaryOverride || c.summary;
+  if (!c.primary) v.cal = c.summary;
   // sola lettura: altri calendari, eventi con invitati, eventi creati da Gmail
   if (!c.primary) v.ro = 'cal';
   else if (e.eventType && e.eventType !== 'default') v.ro = 'auto';
