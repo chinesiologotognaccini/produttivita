@@ -50,25 +50,90 @@ $('toast').onclick = e => {
   redraw();
 };
 
-// una sola finestra di dialogo per tutta l'app
+// Tasto indietro: ogni passo dell'app ha una voce nella cronologia del browser e una funzione che lo annulla.
+const passi = [];
+let at = history.state?.n || 0; // posizione attuale nella cronologia
+let attesa = 0; // timer mentre il browser torna indietro su nostra richiesta
+function allinea() {
+  if (attesa) return;
+  while (at < passi.length) history.pushState({ n: ++at }, '');
+  if (at > passi.length) {
+    attesa = setTimeout(arrivato, 1000);
+    history.go(passi.length - at);
+  }
+}
+function arrivato() {
+  clearTimeout(attesa);
+  attesa = 0;
+  at = history.state?.n || 0;
+  allinea();
+}
+addEventListener('popstate', () => {
+  if (attesa) return arrivato();
+  at = history.state?.n || 0;
+  while (passi.length > at) passi.pop()();
+  allinea();
+});
+allinea();
+/** Registra un passo avanti; annulla() riporta alla schermata di prima. */
+export function passo(annulla) {
+  passi.push(annulla);
+  allinea();
+}
+/** Toglie gli ultimi n passi senza eseguirli: l'app è già tornata indietro da sola. */
+export function togli(n) {
+  passi.splice(passi.length - n, n);
+  allinea();
+}
+
+// una sola finestra di dialogo per tutta l'app; aprendone una da un'altra, "indietro" torna alla prima
+export const tocco = () => matchMedia('(pointer:coarse)').matches;
+const campo = e => e?.matches?.('textarea,select,input:not([type=checkbox])');
+// sul telefono un campo non prende il cursore da solo, altrimenti si apre la tastiera
+const fuoco = e => e?.isConnected && !(tocco() && campo(e)) && e.focus();
 let back = null;
 let H = {};
+let sotto = []; // finestre coperte da quella aperta
 export const dlgOpen = () => !$('veil').hidden;
 export function open(title, html, handlers, focus) {
-  if (!dlgOpen()) back = document.activeElement;
+  const d = $('dlg');
+  const prima = d.getAttribute('aria-label');
+  if (!dlgOpen()) {
+    back = document.activeElement;
+    passo(chiudi);
+  } else if (prima != title) {
+    sotto.push({ prima, H, nodi: [...d.childNodes], top: d.scrollTop });
+    passo(risali);
+  }
   H = handlers || {};
-  $('dlg').setAttribute('aria-label', title);
-  $('dlg').innerHTML = `<div class="hd"><h2>${esc(title)}</h2><button type="button" data-no="1">Chiudi</button></div>${html}`;
-  $('dlg').scrollTop = 0;
+  d.setAttribute('aria-label', title);
+  d.innerHTML = `<div class="hd"><h2>${esc(title)}</h2><button type="button" data-no="1">Chiudi</button></div>${html}`;
+  d.scrollTop = 0;
   $('veil').hidden = false;
   $('in').inert = true;
-  (focus && $(focus) ? $(focus) : $('dlg').querySelector('button')).focus();
+  const f = focus && $(focus);
+  (f && !tocco() ? f : d.querySelector('button')).focus();
 }
-export function shut() {
+function risali() {
+  const s = sotto.pop();
+  H = s.H;
+  $('dlg').setAttribute('aria-label', s.prima);
+  $('dlg').replaceChildren(...s.nodi);
+  $('dlg').scrollTop = s.top;
+  $('dlg').querySelector('button').focus();
+}
+function chiudi() {
+  sotto = [];
   $('veil').hidden = true;
   $('dlg').innerHTML = '';
   $('in').inert = false;
-  if (back?.isConnected) back.focus();
+  fuoco(back);
+}
+export function shut() {
+  if (!dlgOpen()) return;
+  const n = sotto.length + 1;
+  chiudi();
+  togli(n);
 }
 export const errBox = '<p class="over" id="f-e" role="alert" hidden></p>';
 export function bad(t, f) {

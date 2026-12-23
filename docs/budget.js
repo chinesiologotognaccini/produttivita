@@ -4,7 +4,7 @@ import { get, list, put, seed, newId } from './store.js';
 import { $, esc, p2, cap, M, tel, now, last, addM, fmt, opts, toast, open, shut, bad, errBox, redraw, saveFile } from './ui.js';
 
 // I nomi si possono cambiare con il record cfg:nomi, che sta nei dati e non nel programma.
-const BASE = ['Corsi, libri e materiale', 'Sponsorizzazioni/social', 'Ricreativo', 'Varie', 'Tasse', 'Investimenti', 'Lavoro principale', 'Ricerca', 'Altri lavori', 'Altro', 'Alimenti e bevande', 'Vestiario', 'Altro'];
+const BASE = ['Corsi, libri e lavoro', 'Sponsorizzazioni/social', 'Ricreativo', 'Varie', 'Tasse', 'Investimenti', 'Lavoro principale', 'Ricerca', 'Altri lavori', 'Altro', 'Alimenti e bevande', 'Vestiario', 'Altro e abbonamenti'];
 let C = BASE;
 const OUT = [0, 1, 2, 10, 11, 12, 4, 5];
 const INC = [6, 7, 8, 9];
@@ -14,6 +14,7 @@ const RATE = [23.2, 0];
 const EVERY = { 1: 'Ogni mese', 2: 'Ogni 2 mesi', 3: 'Ogni 3 mesi', 6: 'Ogni 6 mesi', 12: 'Ogni anno' };
 
 let view = 'mese';
+export const vista = v => (v ? (view = v) : view);
 let yr = +now().slice(0, 4);
 let mon = +now().slice(5, 7) - 1;
 let q = '';
@@ -319,7 +320,7 @@ export function draw(top) {
         ? mese()
         : y
           ? anno()
-          : `<div class="cols one"><div><div class="fl"><input id="q" type="search" placeholder="Cerca descrizione, categoria o importo" aria-label="Cerca" value="${esc(q)}"><select id="fm" aria-label="Mese">${opts([['', 'Tutto l’anno'], ...M.map((m, i) => [i, cap(m)])], fm)}</select><select id="fy" aria-label="Anno">${opts(years().map(v => [v, v]), yr)}</select><select id="fc" aria-label="Categoria">${opts([['', 'Tutte le categorie'], ...ALL.map(i => [i, i == 9 ? 'Altro (entrate)' : i == 12 ? 'Altro (uscite)' : C[i]])], fc)}</select></div><div id="ls">${lista()}</div></div></div>`;
+          : `<div class="cols one"><div><div class="fl"><input id="q" type="search" placeholder="Cerca descrizione, categoria o importo" aria-label="Cerca" value="${esc(q)}"><select id="fm" aria-label="Mese">${opts([['', 'Tutto l’anno'], ...M.map((m, i) => [i, cap(m)])], fm)}</select><select id="fy" aria-label="Anno">${opts(years().map(v => [v, v]), yr)}</select><select id="fc" aria-label="Categoria">${opts([['', 'Tutte le categorie'], ...ALL.map(i => [i, i == 9 ? 'Altro (entrate)' : C[i]])], fc)}</select></div><div id="ls">${lista()}</div></div></div>`;
   if (top) $('scroll').scrollTop = 0;
   chart();
 }

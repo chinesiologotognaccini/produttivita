@@ -1,6 +1,6 @@
 // Avvio, cambio di sezione, impostazioni.
 import * as S from './store.js';
-import { $, esc, tel, now, toast, open, shut, bad, errBox, dlgOpen, setRedraw, saveFile, p2 } from './ui.js';
+import { $, esc, tel, now, toast, open, shut, bad, errBox, dlgOpen, setRedraw, saveFile, p2, passo, togli } from './ui.js';
 import * as B from './budget.js';
 import * as D from './diario.js';
 import CODICE from './codice.js';
@@ -238,6 +238,34 @@ document.querySelectorAll('[data-s]').forEach(
       draw(1);
     })
 );
+// Tasto indietro tra le schermate. Tornando a quella di prima con un tasto dell'app, il passo si toglie.
+const dove = () => [sec, sec == 'budget' ? B.vista() : sec == 'diario' ? D.vista() : ''];
+const strada = [];
+let qui = dove();
+function vai([s, v]) {
+  D.flush();
+  sec = s;
+  if (s == 'budget') B.vista(v);
+  else {
+    D.show(s);
+    if (v) D.vista(v);
+  }
+  qui = strada.pop();
+  draw(1);
+}
+addEventListener('click', () => {
+  const ora = dove();
+  if (String(ora) == String(qui)) return;
+  if (String(strada.at(-1)) == String(ora)) {
+    strada.pop();
+    togli(1);
+  } else {
+    const prima = qui;
+    strada.push(prima);
+    passo(() => vai(prima));
+  }
+  qui = ora;
+});
 $('fab').onclick = () => (sec == 'budget' ? B.form() : D.nuovo());
 document.querySelectorAll('.gear').forEach(b => (b.onclick = settings));
 

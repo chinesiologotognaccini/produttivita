@@ -4,6 +4,7 @@ import { $, esc, p2, cap, G, M, tel, now, day, add, addM, dow, last, fmt, long, 
 
 let sec = 'check';
 let vis = 'month';
+export const vista = v => (v ? (vis = v) : vis);
 let cur = now();
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
 const mon = k => add(k, -dow(k));
@@ -96,8 +97,10 @@ function check() {
   );
 }
 
+// lucchetto: impegni in sola lettura (altri calendari, inviti, eventi creati da Gmail)
+const LOCK = '<svg class="lk1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="Sola lettura"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const sq = k => `<i class="sq k-${k}" aria-hidden="true"></i>`;
-const leg = () => `<div class="lg" aria-label="Categorie">${Object.entries(KAT).map(([k, n]) => `<span>${sq(k)}${n}</span>`).join('')}</div>`;
+const leg = () => `<div class="lg" aria-label="Categorie">${Object.entries(KAT).map(([k, n]) => `<span>${sq(k)}${n}</span>`).join('')}${evs.some(e => e.ro) ? `<span>${LOCK} Sola lettura</span>` : ''}</div>`;
 const quanti = n => (n ? `${n} ${n == 1 ? 'impegno' : 'impegni'}` : 'Nessun impegno');
 
 function grid(k) {
@@ -131,12 +134,12 @@ function grid(k) {
   close();
   const hh = `height:${(B - A) * H}px`;
   const ad = at(k).filter(e => !e.a);
-  return `<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}</button>`).join('')}</div>` : ''}
+  return `<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}${e.ro ? ` ${LOCK}` : ''}</button>`).join('')}</div>` : ''}
   <div class="hr" style="${hh}">${Array.from({ length: B - A }, (_, i) => `<span style="top:${i * H}px">${p2(A + i)}:00</span>`).join('')}</div>
   <div class="gc" style="${hh};background-size:100% ${H}px">${l
     .map(e => {
       const [c, n] = place.get(e);
-      return `<button class="ge k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" style="top:${(mins(e.a) / 60 - A) * H}px;height:${Math.max(24, ((mins(e.b) - mins(e.a)) / 60) * H - 2)}px;left:${(c / n) * 100}%;width:calc(${100 / n}% - 3px)"><b>${esc(e.t)}</b> <span>${e.a} – ${e.b}${e.l ? `, ${esc(e.l)}` : ''}</span></button>`;
+      return `<button class="ge k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" style="top:${(mins(e.a) / 60 - A) * H}px;height:${Math.max(24, ((mins(e.b) - mins(e.a)) / 60) * H - 2)}px;left:${(c / n) * 100}%;width:calc(${100 / n}% - 3px)">${e.ro ? LOCK : ''}<b>${esc(e.t)}</b> <span>${e.a} – ${e.b}${e.l ? `, ${esc(e.l)}` : ''}</span></button>`;
     })
     .join('')}</div></div>`;
 }
@@ -162,7 +165,7 @@ function mensile() {
   const cell = k => {
     const l = at(k);
     const v = l.length > 3 ? 2 : 3;
-    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}</button>`).join('')}${l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
+    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.ro && !tel() ? `${LOCK} ` : ''}${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}${e.ro && tel() ? ` ${LOCK}` : ''}</button>`).join('')}${l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
   };
   const w = meta.cal;
   const fuori = w && linked() && (ds.at(-1) < w.da || f >= w.a);
