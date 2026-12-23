@@ -115,7 +115,7 @@ function settings() {
           }
         } else if (d.a == 'salva') {
           D.flush();
-          const ok = await saveFile(`Produttività ${now()}.json`, new Blob([JSON.stringify(S.backup())], { type: 'application/json' }));
+          const ok = await saveFile(`Egeria ${now()}.json`, new Blob([JSON.stringify(S.backup())], { type: 'application/json' }));
           if (ok) toast('Copia di sicurezza pronta');
         } else if (d.a == 'carica') $('s-f').click();
       },

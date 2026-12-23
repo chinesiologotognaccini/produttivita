@@ -1,4 +1,4 @@
-# Produttività
+# Egeria
 
 Budget, check list e diario in un'unica app installabile, che funziona anche offline.
 

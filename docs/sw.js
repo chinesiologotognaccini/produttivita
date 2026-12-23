@@ -1,6 +1,6 @@
 // Tiene una copia dell'app sul dispositivo, così si apre anche senza rete.
-const CACHE = 'prod-1.0.2303708';
-const FILES = ["./","./app.js","./budget.js","./codice.js","./diario.js","./icone/180.png","./icone/192.png","./icone/512.png","./icone/512m.png","./index.html","./lib/LICENZE.txt","./lib/archivo.woff2","./lib/qrcode.mjs","./lib/xlsx.full.min.js","./manifest.webmanifest","./stile.css","./store.js","./ui.js"];
+const CACHE = 'prod-1.0.1591779';
+const FILES = ["./","./app.js","./budget.js","./codice.js","./diario.js","./icone/egeria-180.png","./icone/egeria-192.png","./icone/egeria-512.png","./icone/egeria-512m.png","./index.html","./lib/LICENZE.txt","./lib/archivo.woff2","./lib/qrcode.mjs","./lib/xlsx.full.min.js","./manifest.webmanifest","./stile.css","./store.js","./ui.js"];
 self.addEventListener('install', e => {
   e.waitUntil(
     caches

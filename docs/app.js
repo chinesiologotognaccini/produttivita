@@ -6,7 +6,7 @@ import * as D from './diario.js';
 import CODICE from './codice.js';
 import qrcode from './lib/qrcode.mjs';
 
-export const VERSIONE = '1.0.2303708';
+export const VERSIONE = '1.0.1591779';
 let sec = 'budget';
 let stale = false;
 
@@ -115,7 +115,7 @@ function settings() {
           }
         } else if (d.a == 'salva') {
           D.flush();
-          const ok = await saveFile(`Produttività ${now()}.json`, new Blob([JSON.stringify(S.backup())], { type: 'application/json' }));
+          const ok = await saveFile(`Egeria ${now()}.json`, new Blob([JSON.stringify(S.backup())], { type: 'application/json' }));
           if (ok) toast('Copia di sicurezza pronta');
         } else if (d.a == 'carica') $('s-f').click();
       },
