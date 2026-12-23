@@ -95,7 +95,7 @@ function settings() {
   open(
     'Impostazioni',
     `<section class="box"><b>Google Calendar e copia tra dispositivi</b><p id="st-now" class="dim" style="padding-block:4px 10px"></p>
-    ${on ? '<div class="chips"><button type="button" data-a="sync">Sincronizza ora</button><button type="button" data-a="altro">Collega un altro dispositivo</button><button type="button" data-a="scollega">Scollega</button></div>' + (S.meta.v < 3 ? '<p style="padding-block:12px 8px">C’è uno script Google nuovo: serve per scegliere fino a quando si ripete un impegno. Richiede un paio di minuti dal PC, una volta sola.</p><button type="button" class="lb" data-a="script">Aggiorna lo script</button>' : '') : '<div class="chips"><button type="button" data-a="google">Collega Google</button><button type="button" data-a="incolla">Ho già un codice</button></div>'}</section>
+    ${on ? '<div class="chips"><button type="button" data-a="sync">Sincronizza ora</button><button type="button" data-a="altro">Collega un altro dispositivo</button><button type="button" data-a="scollega">Scollega</button></div>' + (S.meta.v < S.ULTIMO ? '<p style="padding-block:12px 8px">C’è uno script Google nuovo: serve per cercare gli indirizzi quando scrivi un luogo e per scegliere fino a quando si ripete un impegno. Richiede un paio di minuti dal PC.</p><button type="button" class="lb" data-a="script">Aggiorna lo script</button>' : '') : '<div class="chips"><button type="button" data-a="google">Collega Google</button><button type="button" data-a="incolla">Ho già un codice</button></div>'}</section>
     <section class="box"><b>I tuoi dati</b><p class="dim" style="padding-block:4px 10px">La copia di sicurezza contiene budget, check list, note e impegni creati qui. Conservala in un posto privato.</p><div class="chips"><button type="button" data-a="salva">Salva una copia</button><button type="button" data-a="carica">Carica un file</button></div><input type="file" id="s-f" accept=".json,application/json" hidden></section>
     <p class="dim" style="font-size:14px">Versione ${VERSIONE}</p>`,
     {
@@ -165,7 +165,7 @@ function aggiorna() {
     `<p class="dim">I tuoi dati e i dispositivi collegati restano come sono.</p>
     <ol class="ol2"><li>Apri il foglio Google «Produttività», poi <b>Estensioni</b> e <b>Apps Script</b>.</li>
     <li>Cancella tutto lo script e incolla quello nuovo.<br><button type="button" class="lb" data-a="copia">Copia lo script</button></li>
-    <li>Salva con il dischetto.</li>
+    <li>Salva con il dischetto. In alto scegli <b>autorizza</b> e premi <b>Esegui</b>: se Google chiede un permesso, è per questo script.</li>
     <li>Premi <b>Esegui il deployment</b>, poi <b>Gestisci deployment</b>. Non scegliere «Nuovo deployment»: cambierebbe l’indirizzo.</li>
     <li>Premi la <b>matita</b>. In <b>Versione</b> scegli <b>Nuova versione</b>, poi premi <b>Esegui il deployment</b>.</li></ol>
     <div class="act"><button class="ok" id="l-ok">Ho finito, controlla</button></div>${errBox}`,
@@ -176,7 +176,7 @@ function aggiorna() {
         await S.sync();
         if (!$('l-ok')) return;
         $('l-ok').disabled = false;
-        if (S.meta.v < 3) return bad(S.syncError == 'offline' ? 'Sei offline: collega la rete e riprova.' : 'Risponde ancora lo script di prima. Controlla di aver scelto «Nuova versione» e riprova.');
+        if (S.meta.v < S.ULTIMO) return bad(S.syncError == 'offline' ? 'Sei offline: collega la rete e riprova.' : 'Risponde ancora lo script di prima. Controlla di aver scelto «Nuova versione» e riprova.');
         shut();
         toast('Script aggiornato');
       }

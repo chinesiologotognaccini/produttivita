@@ -4,7 +4,7 @@
  * Il foglio «Dati» conserva la copia comune a PC e telefono: non modificarlo a mano.
  */
 const CHIAVE = '__CHIAVE__';
-const VERSIONE = 3;
+const VERSIONE = 4;
 const FUSO = 'Europe/Rome';
 const COLORI = { l: '11', r: '10', s: '7', p: '3' };
 
@@ -17,7 +17,7 @@ function doPost(e) {
   try {
     const q = JSON.parse(e.postData.contents);
     if (CHIAVE.length < 20 || q.k !== CHIAVE) throw new Error('Codice di collegamento non valido.');
-    r = q.op === 'prova' ? prova() : sincronizza(q);
+    r = q.op === 'prova' ? prova() : q.op === 'luogo' ? luogo(q.q) : sincronizza(q);
   } catch (x) {
     r = { ok: false, err: String((x && x.message) || x) };
   }
@@ -27,6 +27,7 @@ function doPost(e) {
 /** Da eseguire una volta dall'editor, per concedere i permessi. */
 function autorizza() {
   prova();
+  luogo('Firenze');
   Logger.log('Tutto a posto: ora crea il deployment.');
 }
 
@@ -34,6 +35,18 @@ function prova() {
   foglio();
   Calendar.Events.list('primary', { maxResults: 1 });
   return { ok: true };
+}
+
+/** Cerca un indirizzo con Google Maps. Limite di Google: circa 1.000 ricerche al giorno. */
+function luogo(testo) {
+  const t = String(testo || '').trim().slice(0, 150);
+  if (t.length < 3) return { ok: true, v: VERSIONE, posti: [] };
+  const r = Maps.newGeocoder().setLanguage('it').setRegion('it').geocode(t);
+  const posti = (r.results || []).slice(0, 4).map(x => ({
+    a: x.formatted_address,
+    n: /establishment|point_of_interest/.test((x.types || []).join()) ? 1 : 0 // è un posto con un nome, non solo un indirizzo
+  }));
+  return { ok: true, v: VERSIONE, posti: posti };
 }
 
 function foglio() {

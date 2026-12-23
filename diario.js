@@ -1,5 +1,5 @@
 // Sezioni Check list e Diario.
-import { get, list, put, newId, meta, linked, calOp, calOps, calUndo } from './store.js';
+import { get, list, put, newId, meta, linked, calOp, calOps, calUndo, cercaLuoghi, luogo } from './store.js';
 import { $, esc, p2, cap, G, M, tel, now, day, add, addM, dow, last, fmt, long, opts, toast, open, shut, bad, errBox, redraw, saveFile } from './ui.js';
 
 let sec = 'check';
@@ -289,10 +289,45 @@ function luoghi(q) {
     .slice(0, 4)
     .map(([l]) => l);
 }
-function suggerisci() {
-  const l = luoghi($('g-l').value);
-  $('g-ls').innerHTML = l.map(x => `<button type="button" data-luogo="${esc(x)}">${esc(x)}</button>`).join('');
-  $('g-ls').hidden = !l.length;
+// Indirizzi nuovi, cercati con Google Maps quando ci si ferma un attimo mentre si scrive.
+const trovati = new Map(); // ricerche già fatte
+let cerco = 0;
+const PICCOLE = /^(a|al|alla|da|dal|dalla|di|del|della|dei|e|il|la|lo|le|i|in|san?)$/;
+const maiuscole = s => (/[A-Z]/.test(s) ? s : s.split(/\s+/).map((w, i) => (i && PICCOLE.test(w) && !/^san/.test(w) ? w : cap(w))).join(' '));
+/** Google dà l'indirizzo e non sempre il nome del posto: se manca, si mette davanti quello scritto. */
+const conNome = (q, p) => {
+  const a = p.a.replace(/, Italia$/, '');
+  const c = piano(a);
+  const manca = piano(q).split(/[^a-z0-9]+/).some(w => w.length > 2 && !c.includes(w));
+  return p.n && manca ? `${maiuscole(q)}, ${a}` : a;
+};
+function suggerisci(scrive) {
+  const q = $('g-l').value.trim();
+  const miei = luoghi(q);
+  const riga = x => `<button type="button" data-luogo="${esc(x)}">${esc(x)}</button>`;
+  const mostra = nuovi => {
+    const l = Array.isArray(nuovi) ? nuovi.filter(x => x != q && !miei.includes(x)) : [];
+    $('g-ls').innerHTML = miei.map(riga).join('') + (typeof nuovi == 'string' ? `<p role="status">${nuovi}</p>` : l.length ? `<p>Da Google Maps</p>${l.map(riga).join('')}` : '');
+    $('g-ls').hidden = !$('g-ls').innerHTML;
+  };
+  clearTimeout(cerco);
+  if (!scrive || q.length < 4 || /^https?:|^www\./i.test(q) || !cercaLuoghi()) return mostra();
+  const k = piano(q);
+  if (trovati.has(k)) return mostra(trovati.get(k));
+  mostra();
+  const qui = () => $('g-l')?.value.trim() == q && document.activeElement?.id == 'g-l';
+  cerco = setTimeout(async () => {
+    if (!qui()) return;
+    mostra('Cerco su Google Maps…');
+    let l;
+    try {
+      l = [...new Set((await luogo(q)).map(p => conNome(q, p)))];
+      trovati.set(k, l);
+    } catch {
+      l = 'Ricerca non riuscita: puoi scrivere l’indirizzo a mano.';
+    }
+    if (qui()) mostra(l.length || miei.length ? l : 'Nessun indirizzo trovato: va bene anche quello che hai scritto.');
+  }, 700);
 }
 
 function fEv(e, serie) {
@@ -317,7 +352,7 @@ function fEv(e, serie) {
     <label>Dettagli<textarea id="g-n" rows="2" maxlength="2000">${esc(E.n)}</textarea></label>${errBox}${tutta ? `<p class="box" id="g-c" role="alert" hidden>Elimini <b>tutta la serie, anche gli impegni passati</b>.${vecchio ? '' : ' Per interromperla e tenere quelli passati, scegli invece una data in «Ripeti fino al» e salva.'}</p>` : ''}<div class="act">${e ? `<button type="button" data-del="1" class="over">${tutta ? 'Elimina la serie' : 'Elimina'}</button>` : ''}<button class="ok">Salva</button></div>`,
     {
       input: t => {
-        if (t.id == 'g-l') suggerisci();
+        if (t.id == 'g-l') suggerisci(true);
         if (t.id == 'g-r') $('g-u').hidden = !t.value;
         if (t.id == 'g-w') $('g-h').hidden = t.checked;
         if (t.id == 'g-a' && t.value && $('g-b').value <= t.value && !E.d2) {
@@ -332,6 +367,7 @@ function fEv(e, serie) {
         } else if (D.luogo) {
           $('g-l').value = D.luogo;
           $('g-ls').hidden = true;
+          clearTimeout(cerco);
         } else if (D.script) document.dispatchEvent(new Event('script'));
         else if (D.del) {
           if (tutta && $('g-c').hidden) {

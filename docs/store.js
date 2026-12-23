@@ -236,6 +236,11 @@ async function call(link, body) {
   }
 }
 
+export const ULTIMO = 4; // versione dello script distribuita con l'app
+export const cercaLuoghi = () => linked() && meta.v > 3 && navigator.onLine;
+/** Indirizzi trovati da Google Maps, attraverso lo script nell'account di chi usa l'app. */
+export const luogo = async q => (await call(meta.link, { op: 'luogo', q })).posti || [];
+
 export async function connect(url, key) {
   const link = { url: url.trim(), key };
   if (!validUrl(link.url)) throw new Error('L’indirizzo deve iniziare con https://script.google.com e finire con /exec.');
