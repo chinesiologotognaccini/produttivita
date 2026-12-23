@@ -1,5 +1,5 @@
 // Tiene una copia dell'app sul dispositivo, così si apre anche senza rete.
-const CACHE = 'prod-1.0.a8f4f91';
+const CACHE = 'prod-1.0.5cb0c25';
 const FILES = ["./","./app.js","./budget.js","./codice.js","./diario.js","./icone/egeria2-180.png","./icone/egeria2-192.png","./icone/egeria2-512.png","./icone/egeria2-512m.png","./index.html","./lib/LICENZE.txt","./lib/archivo.woff2","./lib/qrcode.mjs","./lib/xlsx.full.min.js","./manifest.webmanifest","./stile.css","./store.js","./ui.js"];
 self.addEventListener('install', e => {
   e.waitUntil(
