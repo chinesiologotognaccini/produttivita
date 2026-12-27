@@ -80,12 +80,36 @@ const pro = p => PRO[p] || (p % 1440 == 0 ? `${p / 1440} giorni prima` : p % 60 
 // ---- pezzi di pagina ----
 const PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>';
 const vaiOggi = () => (cur == now() ? '' : `<button data-day="${now()}" class="ol">Oggi</button>`);
+// Feste nazionali italiane, calcolate sul dispositivo: valgono per ogni anno e senza rete.
+const FISSE = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa del Lavoro', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+/** Domenica di Pasqua, calendario gregoriano (algoritmo di Meeus). */
+const pasqua = y => {
+  const a = y % 19;
+  const b = (y / 100) | 0;
+  const c = y % 100;
+  const h = (19 * a + b - (b >> 2) - (((b - (((b + 8) / 25) | 0) + 1) / 3) | 0) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - (c % 4)) % 7;
+  const n = h + l - 7 * (((a + 11 * h + 22 * l) / 451) | 0) + 114;
+  return `${y}-${p2((n / 31) | 0)}-${p2((n % 31) + 1)}`;
+};
+export const festa = k => {
+  const y = +k.slice(0, 4);
+  const g = k.slice(5);
+  const P = pasqua(y);
+  const m = k == P ? 'Pasqua' : k == add(P, 1) ? 'Pasquetta' : '';
+  // San Francesco è festa nazionale dal 2026 (legge 151/2025)
+  return [FISSE[g] || (g == '10-04' && y >= 2026 ? 'San Francesco' : ''), m].filter(Boolean).join(', ');
+};
+
+/** Nella casella del mese, sul telefono, il nome deve stare su una riga. */
+const corta = f => (tel() ? f.replace('Festa del Lavoro', '1° maggio').replace('Festa della ', '').replace('Santo ', 'S. ').replace('San ', 'S. ') : f);
+
 const TI = (b, s) => `<div class="ph ti"><b>${b}</b><small>${s}</small></div>`;
 const strip = f => {
   const m = mon(cur);
   return `<div class="wk"><button data-go="-7" aria-label="Settimana precedente">‹</button>${DAYS.map(i => {
     const k = add(m, i);
-    return `<button data-day="${k}" ${k == cur ? 'aria-current="date"' : ''} class="${k == now() ? 'td' : ''}" aria-label="${long(k)}"><small>${G[i]}</small><b>${day(k).getDate()}</b>${f(k)}</button>`;
+    return `<button data-day="${k}" ${k == cur ? 'aria-current="date"' : ''} class="${k == now() ? 'td' : ''} ${festa(k) ? 'fs' : ''}" aria-label="${long(k)}${festa(k) && ', ' + festa(k)}"><small>${G[i]}</small><b>${day(k).getDate()}</b>${f(k)}</button>`;
   }).join('')}<button data-go="7" aria-label="Settimana successiva">›</button></div>`;
 };
 const head = (t, big, sub, s, b, x = '') =>
@@ -145,7 +169,7 @@ function grid(k) {
   close();
   const hh = `height:${(B - A) * H}px`;
   const ad = at(k).filter(e => !e.a);
-  return `<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}${e.ro ? ` ${LOCK}` : ''}</button>`).join('')}</div>` : ''}
+  return `${festa(k) && `<p class="fe">${festa(k)}, festa nazionale</p>`}<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}${e.ro ? ` ${LOCK}` : ''}</button>`).join('')}</div>` : ''}
   <div class="hr" style="${hh}">${Array.from({ length: B - A }, (_, i) => `<span style="top:${i * H}px">${p2(A + i)}:00</span>`).join('')}</div>
   <div class="gc" style="${hh};background-size:100% ${H}px">${l
     .map(e => {
@@ -175,8 +199,9 @@ function mensile() {
   const a = Math.min(c - 5, y);
   const cell = k => {
     const l = at(k);
-    const v = tel() ? 9 : l.length > 3 ? 2 : 3; // sul telefono ci pensa adatta()
-    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.ro && !tel() ? `${LOCK} ` : ''}${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}${e.ro && tel() ? ` ${LOCK}` : ''}</button>`).join('')}${tel() && l.length ? `<span class="mo" data-n="${l.length}" hidden></span>` : l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
+    const F = festa(k);
+    const v = tel() ? 9 : l.length > 3 - !!F ? 2 - !!F : 3 - !!F; // sul telefono ci pensa adatta()
+    return `<div class="mc ${inM(k) ? '' : 'ot'} ${k == cur ? 'on' : ''} ${k == now() ? 'td' : ''} ${F ? 'fs' : ''}"><button class="mb" data-dd="${k}" ${k == cur ? 'aria-current="date"' : ''} aria-label="${long(k)}, ${F && F + ', '}${quanti(l.length).toLowerCase()}"></button><b aria-hidden="true">${day(k).getDate()}</b>${F && `<span class="fe" aria-hidden="true">${corta(F)}</span>`}${l.slice(0, v).map(e => `<button class="me k-${e.k} ${e.ro ? 'uf' : ''}" data-ev="${esc(e.id)}" data-on="${k}">${e.ro && !tel() ? `${LOCK} ` : ''}${e.a ? `<i>${e.a}</i> ` : ''}${esc(e.t)}${e.ro && tel() ? ` ${LOCK}` : ''}</button>`).join('')}${tel() && l.length ? `<span class="mo" data-n="${l.length}" hidden></span>` : l.length > v ? `<span class="mo">+${l.length - v}</span>` : ''}</div>`;
   };
   const w = meta.cal;
   const fuori = w && linked() && (ds.at(-1) < w.da || f >= w.a);
@@ -196,22 +221,24 @@ export function draw(top) {
 /** Sul telefono il mese sta tutto nello schermo: in ogni giorno si mostrano gli impegni che entrano, poi "+N". */
 export function adatta() {
   if (!tel() || !$('two').classList.contains('mese')) return;
-  const celle = [...$('two').querySelectorAll('.mc:has(.me)')].map(c => ({ c, me: [...c.querySelectorAll('.me')], mo: c.querySelector('.mo') }));
-  for (const { c, me, mo } of celle) {
+  const celle = [...$('two').querySelectorAll('.mc:has(.me, .fe)')].map(c => ({ c, me: [...c.querySelectorAll('.me')], fe: c.querySelector('.fe'), mo: c.querySelector('.mo') }));
+  for (const { c, me, fe, mo } of celle) {
     c.classList.remove('fit');
-    mo.hidden = true;
+    if (mo) mo.hidden = true;
+    if (fe) fe.hidden = false;
     me.forEach(e => (e.hidden = false));
   }
   const oltre = x => x.c.scrollHeight > x.c.clientHeight + 1;
   const strette = celle.filter(oltre);
   strette.forEach(x => x.c.classList.add('fit')); // nomi su una riga sola
   for (const x of strette.filter(oltre)) {
-    x.mo.hidden = false;
+    if (x.mo) x.mo.hidden = false;
     for (let i = x.me.length - 1; i >= 0; i--) {
       x.me[i].hidden = true;
       x.mo.textContent = '+' + (x.mo.dataset.n - i);
       if (!oltre(x)) break;
     }
+    if (x.fe && oltre(x)) x.fe.hidden = true; // schermo molto basso: resta il numero rosso
   }
 }
 

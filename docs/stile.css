@@ -154,3 +154,6 @@ details{border-top:1px solid var(--line)}summary{display:flex;align-items:center
 .hd .x{flex:none;width:44px;height:44px;padding:0;margin-right:-6px;display:grid;place-items:center;border-radius:22px;background:var(--seg);color:var(--ink)}
 .ls{margin-top:-8px;border:1px solid var(--edge);border-radius:8px;overflow:hidden}.ls[hidden]{display:none}.ls button{display:block;width:100%;text-align:left;border-radius:0;padding:10px 12px;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.ls button+button{border-top:1px solid var(--line)}.ls button:hover{background:var(--soft)}
 .ls p{padding:8px 12px 4px;font-size:13px;color:var(--dim)}.ls button+p{border-top:1px solid var(--line)}.ls p[role]{padding-bottom:8px}
+/* feste nazionali */
+:root{--fs:light-dark(#b3261e,#ff8f85)}.fe{color:var(--fs);font-weight:600}p.fe{padding-bottom:10px;font-size:15px}.mc.fs:not(.td)>b,.wk .fs:not([aria-current]) b{color:var(--fs)}.mc .fe{flex:none;pointer-events:none;position:relative;font-size:13px;line-height:1.25;padding:0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mc.ot .fe{font-weight:400}
+@container app (max-width:759.98px){.mc .fe{font-size:10px;letter-spacing:-.04em;padding:0;margin-inline:-2px;text-align:center}.mc .fe[hidden]{display:none}}
