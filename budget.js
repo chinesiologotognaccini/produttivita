@@ -4,10 +4,10 @@ import { get, list, put, seed, newId } from './store.js';
 import { $, esc, p2, cap, M, tel, now, last, addM, fmt, opts, toast, open, shut, bad, errBox, redraw, saveFile } from './ui.js';
 
 // I nomi si possono cambiare con il record cfg:nomi, che sta nei dati e non nel programma.
-const BASE = ['Corsi, libri e lavoro', 'Sponsorizzazioni/social', 'Ricreativo', 'Varie', 'Tasse', 'Investimenti', 'Lavoro principale', 'Ricerca', 'Altri lavori', 'Altro', 'Alimenti e bevande', 'Vestiario', 'Altro e abbonamenti', 'Viaggi'];
+const BASE = ['Corsi, libri e lavoro', 'Sponsorizzazioni/social', 'Ricreativo', 'Varie', 'Tasse', 'Investimenti', 'Lavoro principale', 'Ricerca', 'Altri lavori', 'Altro', 'Alimenti e bevande', 'Vestiario', 'Altro e abbonamenti', 'Viaggi', 'Personal training/consulenze'];
 let C = BASE;
 const OUT = [0, 1, 2, 10, 11, 13, 12, 4, 5];
-const INC = [6, 7, 8, 9];
+const INC = [6, 7, 8, 14, 9];
 const ALL = [0, 1, 2, 10, 11, 13, 12, 3, 4, 5, ...INC];
 const LIMC = [0, 1, 2, 10, 11, 13, 12, 3, 4, 5];
 const RATE = [23.2, 0];
