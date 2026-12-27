@@ -80,8 +80,8 @@ const pro = p => PRO[p] || (p % 1440 == 0 ? `${p / 1440} giorni prima` : p % 60 
 // ---- pezzi di pagina ----
 const PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>';
 const vaiOggi = () => (cur == now() ? '' : `<button data-day="${now()}" class="ol">Oggi</button>`);
-// Feste nazionali italiane, calcolate sul dispositivo: valgono per ogni anno e senza rete.
-const FISSE = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa del Lavoro', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+// Feste nazionali italiane e santo patrono (24 giugno), calcolate sul dispositivo: valgono per ogni anno e senza rete.
+const FISSE = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa del Lavoro', '06-02': 'Festa della Repubblica', '06-24': 'San Giovanni', '08-15': 'Ferragosto', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
 /** Domenica di Pasqua, calendario gregoriano (algoritmo di Meeus). */
 const pasqua = y => {
   const a = y % 19;
@@ -169,7 +169,7 @@ function grid(k) {
   close();
   const hh = `height:${(B - A) * H}px`;
   const ad = at(k).filter(e => !e.a);
-  return `${festa(k) && `<p class="fe">${festa(k)}, festa nazionale</p>`}<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}${e.ro ? ` ${LOCK}` : ''}</button>`).join('')}</div>` : ''}
+  return `${festa(k) && `<p class="fe">${festa(k)}, ${k.endsWith('-06-24') ? 'santo patrono' : 'festa nazionale'}</p>`}<div class="gr" style="--c:1">${ad.length ? `<small class="dim">Tutto il giorno</small><div>${ad.map(e => `<button class="ad k-${e.k}" data-ev="${esc(e.id)}">${esc(e.t)}${e.ro ? ` ${LOCK}` : ''}</button>`).join('')}</div>` : ''}
   <div class="hr" style="${hh}">${Array.from({ length: B - A }, (_, i) => `<span style="top:${i * H}px">${p2(A + i)}:00</span>`).join('')}</div>
   <div class="gc" style="${hh};background-size:100% ${H}px">${l
     .map(e => {

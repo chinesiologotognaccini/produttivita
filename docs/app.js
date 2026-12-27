@@ -6,7 +6,7 @@ import * as D from './diario.js';
 import CODICE from './codice.js';
 import qrcode from './lib/qrcode.mjs';
 
-export const VERSIONE = '1.0.8f1a03f';
+export const VERSIONE = '1.0.bbe2fa0';
 let sec = 'budget';
 let stale = false;
 
