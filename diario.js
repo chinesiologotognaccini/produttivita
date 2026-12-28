@@ -27,6 +27,12 @@ const when = i => (i.on ? (late(i) ? 'Rimasta da ' + long(i.on).toLowerCase() : 
 
 // ---- impegni: quelli arrivati da Google più le modifiche fatte qui e non ancora inviate ----
 const KAT = { l: 'Lavoro', r: 'Riunioni/meet', s: 'Studio/corso', p: 'Personale' };
+// Etichette create da chi usa l'app: i nomi stanno nei dati (record cfg:etichette), non nel programma.
+const MIE = ['c', 'd', 'e'];
+const kats = () => {
+  const m = get('cfg:etichette') || {};
+  return { ...KAT, ...Object.fromEntries(MIE.filter(k => m[k]).map(k => [k, m[k]])) };
+};
 const COL = { 11: 'l', 10: 'r', 7: 's', 3: 'p' };
 const RULES = [
   ['r', /\b(meet|meeting|riunion[ei]|call|chiamata|videochiamata|zoom|teams|incontro|comitato|consiglio)\b/i],
@@ -34,7 +40,12 @@ const RULES = [
   ['l', /\b(pt|client[ei]|pazient[ei]|personal|sostituzione|turno|visita|check-?up|tos|valutazione|lavoro|consulenza)\b/i]
 ];
 const tk = t => 'cat:' + t.trim().toLowerCase().slice(0, 100);
-const kat = e => (KAT[e.k] ? e.k : get(tk(e.t))?.k || COL[e.c] || RULES.find(r => r[1].test(e.t))?.[0] || 'p');
+const kat = (e, K) => {
+  if (K[e.k]) return e.k;
+  const scelta = get(tk(e.t))?.k;
+  if (K[scelta]) return scelta;
+  return COL[e.c] || MIE.find(k => K[k] && e.t.toLowerCase().includes(K[k].toLowerCase())) || RULES.find(r => r[1].test(e.t))?.[0] || 'p';
+};
 
 // serie di Google: { id: { d: primo giorno, r: ripetizione, f: ultimo giorno, n: finisce dopo N volte } }
 const serieDi = id => {
@@ -62,7 +73,8 @@ function build() {
   }
   // un «nuovo» già arrivato a Google può comparire per un attimo in entrambi gli elenchi
   const ids = new Set(base.flatMap(e => [e.id, e.sid]));
-  evs = [...base, ...mine.filter(e => !ids.has(e.id))].map(e => ({ ...e, k: kat(e), K: e.k }));
+  const K = kats();
+  evs = [...base, ...mine.filter(e => !ids.has(e.id))].map(e => ({ ...e, k: kat(e, K), K: e.k }));
 }
 const on = (e, k) => (e.mio && e.r ? k >= e.d && (!e.fino || k <= e.fino) && (e.r == 'd' || dow(e.d) == dow(k)) : k >= e.d && k <= (e.d2 || e.d) && !(e.d2 && k == e.d2 && e.b == '00:00'));
 /** Impegni di un giorno; quelli a cavallo di più giorni sono tagliati alla giornata. */
@@ -135,7 +147,7 @@ function check() {
 // lucchetto: impegni in sola lettura (altri calendari, inviti, eventi creati da Gmail)
 const LOCK = '<svg class="lk1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="Sola lettura"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const sq = k => `<i class="sq k-${k}" aria-hidden="true"></i>`;
-const leg = () => `<div class="lg" aria-label="Categorie">${Object.entries(KAT).map(([k, n]) => `<span>${sq(k)}${n}</span>`).join('')}${evs.some(e => e.ro) ? `<span>${LOCK} Sola lettura</span>` : ''}</div>`;
+const leg = () => `<div class="lg" aria-label="Categorie">${Object.entries(kats()).map(([k, n]) => `<span>${sq(k)}${esc(n)}</span>`).join('')}${evs.some(e => e.ro) ? `<span>${LOCK} Sola lettura</span>` : ''}</div>`;
 const quanti = n => (n ? `${n} ${n == 1 ? 'impegno' : 'impegni'}` : 'Nessun impegno');
 
 function grid(k) {
@@ -287,7 +299,10 @@ function fItem(i) {
 }
 
 // ---- finestra di un impegno ----
-const chipK = k => `<div class="chips kc" role="group" aria-label="Categoria">${Object.entries(KAT).map(([c, n]) => `<button type="button" class="k-${c}" data-cat="${c}" aria-pressed="${c == k}">${sq(c)}${n}</button>`).join('')}</div>`;
+const chipK = (k, nuova) => {
+  const K = kats();
+  return `<div class="chips kc" role="group" aria-label="Categoria">${Object.entries(K).map(([c, n]) => `<button type="button" class="k-${c}" data-cat="${c}" aria-pressed="${c == k}">${sq(c)}${esc(n)}</button>`).join('')}${nuova && MIE.some(c => !K[c]) ? '<button type="button" data-cat="+" aria-pressed="false">+ Etichetta</button>' : ''}</div>`;
+};
 const press = b => $('dlg').querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x == b));
 const send = (op, msg) => {
   const u = calUndo();
@@ -368,9 +383,24 @@ function fEv(e, serie) {
   const F = S.f || '';
   const vecchio = linked() && meta.v < 3; // lo script Google installato non conosce la data di fine
   const tutta = serie || (e?.mio && e.r); // «Elimina» toglie anche i giorni passati
+  // nome di un'etichetta: nuova, oppure da cambiare
+  const nome = (titolo, v) => {
+    $('g-e').hidden = !titolo;
+    $('g-er').hidden = !!titolo || !MIE.includes(k);
+    $('g-et').textContent = titolo || '';
+    $('g-en').value = v || '';
+    if (titolo) $('g-en').focus();
+  };
+  // spostando l'inizio, la fine segue: la durata resta quella
+  let giorni = E.d2 ? Math.round((day(E.d2) - day(E.d)) / 864e5) : 0;
+  let durata = 60;
+  const misura = () => {
+    const m = giorni * 1440 + mins($('g-b').value) - mins($('g-a').value);
+    if (m > 0) durata = m;
+  };
   open(
     e ? (serie ? 'Modifica tutta la serie' : fisso ? 'Modifica solo questo' : 'Modifica impegno') : 'Nuovo impegno',
-    `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k)}<label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label><div id="g-ls" class="ls" role="group" aria-label="Luoghi già usati" hidden></div>
+    `<label>Titolo<input id="g-t" maxlength="200" autocomplete="off" value="${esc(E.t)}"></label>${chipK(k, true)}<div id="g-e" hidden><label><span id="g-et"></span><input id="g-en" maxlength="30" autocomplete="off"></label></div><button type="button" class="lk" id="g-er" data-rin="1" style="margin:0;justify-self:start" hidden>Cambia nome all’etichetta</button><label>Luogo<input id="g-l" maxlength="300" autocomplete="off" placeholder="Indirizzo, aula o link" value="${esc(E.l)}"></label><div id="g-ls" class="ls" role="group" aria-label="Luoghi già usati" hidden></div>
     <div class="two" style="align-items:end">${serie ? '<span class="dim">Vale per tutte le date</span>' : `<label>Data<input id="g-da" type="date" value="${E.d}"></label>`}<label class="sw" ${serie ? 'hidden' : ''}><input type="checkbox" id="g-w" ${E.a ? '' : 'checked'}>Tutto il giorno</label></div>
     <div class="two" id="g-h" ${E.a ? '' : 'hidden'}><label>Inizio<input id="g-a" type="time" value="${E.a || '09:00'}"></label><label>Fine<input id="g-b" type="time" value="${E.b || '10:00'}"></label></div>
     ${E.d2 && !serie ? `<p class="dim" style="font-size:14px">Dura fino a ${long(E.d2).toLowerCase()}. Se cambi la data, si sposta tutto.</p>` : ''}
@@ -382,8 +412,11 @@ function fEv(e, serie) {
         if (t.id == 'g-l') suggerisci(true);
         if (t.id == 'g-r') $('g-u').hidden = !t.value;
         if (t.id == 'g-w') $('g-h').hidden = t.checked;
-        if (t.id == 'g-a' && t.value && $('g-b').value <= t.value && !E.d2) {
-          const m = Math.min(1439, mins(t.value) + 60);
+        if (t.id == 'g-b' && t.value && $('g-a').value) misura();
+        if (t.id == 'g-a' && t.value && !(E.d2 && serie)) {
+          let m = mins(t.value) + durata;
+          if (E.d2) giorni = Math.floor(m / 1440);
+          m = E.d2 ? m % 1440 : Math.min(1439, m);
           $('g-b').value = p2((m / 60) | 0) + ':' + p2(m % 60);
         }
       },
@@ -391,7 +424,9 @@ function fEv(e, serie) {
         if (D.cat) {
           k = D.cat;
           press(b);
-        } else if (D.luogo) {
+          nome(k == '+' && 'Nome della nuova etichetta');
+        } else if (D.rin) nome('Nome dell’etichetta (vuoto per toglierla)', kats()[k]);
+        else if (D.luogo) {
           $('g-l').value = D.luogo;
           $('g-ls').hidden = true;
           clearTimeout(cerco);
@@ -406,14 +441,24 @@ function fEv(e, serie) {
       },
       submit: () => {
         const w = $('g-w').checked;
-        const n = { t: $('g-t').value.trim(), l: $('g-l').value.trim(), n: $('g-n').value.trim(), p: +$('g-p').value, k, d: serie ? E.d : $('g-da').value, a: w ? '' : $('g-a').value, b: w ? '' : $('g-b').value };
+        const et = $('g-e').hidden ? null : $('g-en').value.trim();
+        const K = kats();
+        if (k == '+' && !et) return bad('Scrivi il nome dell’etichetta.', 'g-en');
+        const doppia = et && Object.keys(K).find(c => c != k && K[c].toLowerCase() == et.toLowerCase());
+        if (doppia && k != '+') return bad('Esiste già un’etichetta con questo nome.', 'g-en');
+        const kn = k != '+' ? (et === '' ? 'p' : k) : doppia || MIE.find(c => !K[c]);
+        const n = { t: $('g-t').value.trim(), l: $('g-l').value.trim(), n: $('g-n').value.trim(), p: +$('g-p').value, k: kn, d: serie ? E.d : $('g-da').value, a: w ? '' : $('g-a').value, b: w ? '' : $('g-b').value };
         if (!fisso) n.r = $('g-r').value;
         if (!n.t) return bad('Scrivi un titolo.', 'g-t');
         if (!n.d) return bad('Scegli una data.', 'g-da');
         if (!w && !(n.a && n.b && (n.a < n.b || E.d2))) return bad('L’ora di fine deve venire dopo quella di inizio.', 'g-b');
         const u = $('g-f') && (serie || n.r) ? $('g-f').value : F;
         if (u && u != F && u < (serie ? S.d || '' : n.d)) return bad(`La data di fine non può venire prima dell’inizio${serie ? `, ${long(S.d).toLowerCase()} ${S.d.slice(0, 4)}` : ''}.`, 'g-f');
-        if (E.d2) n.d2 = add(n.d, Math.round((day(E.d2) - day(E.d)) / 864e5));
+        if (E.d2 && giorni) n.d2 = add(n.d, giorni);
+        if (et != null && !doppia) {
+          const { key, u: _, s: _s, del, ...m } = get('cfg:etichette') || {};
+          put({ 'cfg:etichette': { ...m, [k == '+' ? kn : k]: et } });
+        }
         if (!e) {
           if (!n.r) delete n.r;
           else if (u) n.fino = u;
@@ -426,7 +471,10 @@ function fEv(e, serie) {
           if (!fisso && n.r != E.r) ev.r = n.r;
           if (u != F || (ev.r && u)) ev.fino = u;
           if (n.d != E.d || n.a != E.a || n.b != E.b) Object.assign(ev, serie ? { a: n.a, b: n.b } : { d: n.d, a: n.a, b: n.b, ...(n.d2 ? { d2: n.d2 } : {}) });
-          if (!Object.keys(ev).length) return shut();
+          if (!Object.keys(ev).length) {
+            shut();
+            return redraw();
+          }
           calOp({ op: 'patch', id, serie: serie ? 1 : 0, tipo: !n.a != !E.a ? 1 : 0, ev });
         }
         if (!serie) cur = n.d;
@@ -438,6 +486,8 @@ function fEv(e, serie) {
     },
     'g-t'
   );
+  misura();
+  nome();
 }
 
 // i suggerimenti compaiono toccando «Luogo» e spariscono passando a un altro campo
@@ -467,7 +517,7 @@ function info(e, k) {
   const meet = /^https:\/\/meet\.google\.com\//.test(e.m || '') ? e.m : '';
   open(
     e.t,
-    `<div><b>${long(k)}</b><br>${e.a ? `${e.a} – ${e.b}` : 'Tutto il giorno'}${e.d2 ? `<br><span class="dim">Dal ${fmt(e.d, { day: 'numeric', month: 'long' })} al ${fmt(e.d2, { day: 'numeric', month: 'long' })}</span>` : ''}<br>${e.K ? sq(e.k) + KAT[e.k] : ''}${ripete(e)}</div>
+    `<div><b>${long(k)}</b><br>${e.a ? `${e.a} – ${e.b}` : 'Tutto il giorno'}${e.d2 ? `<br><span class="dim">Dal ${fmt(e.d, { day: 'numeric', month: 'long' })} al ${fmt(e.d2, { day: 'numeric', month: 'long' })}</span>` : ''}<br>${e.K ? sq(e.k) + esc(kats()[e.k]) : ''}${ripete(e)}</div>
     ${e.K ? '' : `<div>${chipK(e.k)}<p class="dim" style="font-size:14px;padding-top:6px">Categoria scelta in base al titolo. Se la cambi, vale per tutti gli impegni con questo titolo.</p></div>`}
     ${e.l ? `<div>${esc(e.l)}<br>${ext(web ? e.l : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.l), web ? 'Apri il link' : 'Apri in Google Maps')}</div>` : ''}${meet ? `<div>${ext(meet, 'Entra in Google Meet')}</div>` : ''}${e.n ? `<div class="dim" style="white-space:pre-line;overflow-wrap:anywhere">${esc(e.n)}</div>` : ''}${+e.p ? `<div class="dim">Promemoria: ${pro(e.p)}</div>` : ''}
     ${e.ro ? `<p class="box">${e.cal ? `<b>${esc(e.cal)}</b><br>` : ''}${RO[e.ro]}</p>` : ''}
@@ -509,7 +559,7 @@ export function ics(e) {
     ...zone('DAYLIGHT', '+0100', '+0200', 'CEST', 3, '0329T020000'), ...zone('STANDARD', '+0200', '+0100', 'CET', 10, '1025T030000'), 'END:VTIMEZONE',
     'BEGIN:VEVENT', `UID:${e.id}@produttivita`, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
     ...(e.a ? [`DTSTART;TZID=Europe/Rome:${st(e.d)}T${st(e.a)}00`, `DTEND;TZID=Europe/Rome:${st(e.d2 || e.d)}T${st(e.b)}00`] : [`DTSTART;VALUE=DATE:${st(e.d)}`, `DTEND;VALUE=DATE:${st(add(e.d2 || e.d, 1))}`]),
-    'SUMMARY:' + x(e.t), 'CATEGORIES:' + x(KAT[e.k]), ...(e.l ? ['LOCATION:' + x(e.l)] : []), ...(e.n ? ['DESCRIPTION:' + x(e.n)] : []), ...(e.r ? ['RRULE:' + regola(e)] : []),
+    'SUMMARY:' + x(e.t), 'CATEGORIES:' + x(kats()[e.k]), ...(e.l ? ['LOCATION:' + x(e.l)] : []), ...(e.n ? ['DESCRIPTION:' + x(e.n)] : []), ...(e.r ? ['RRULE:' + regola(e)] : []),
     ...(+e.p ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + x(e.t), `TRIGGER:-PT${e.p}M`, 'END:VALARM'] : []), 'END:VEVENT', 'END:VCALENDAR'];
   return L.map(fold).join('\r\n') + '\r\n';
 }

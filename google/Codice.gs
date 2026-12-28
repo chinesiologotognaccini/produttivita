@@ -6,7 +6,7 @@
 const CHIAVE = '__CHIAVE__';
 const VERSIONE = 4;
 const FUSO = 'Europe/Rome';
-const COLORI = { l: '11', r: '10', s: '7', p: '3' };
+const COLORI = { l: '11', r: '10', s: '7', p: '3', c: '6', d: '9', e: '5' };
 
 function doGet() {
   return ContentService.createTextOutput('Il collegamento è attivo. Copia questo indirizzo nell\'app.');
